@@ -20,6 +20,7 @@ missing_debug_implementations = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+allow_attributes_without_reason = "warn"
 
 [target.'cfg(windows)'.dependencies]
 # MIT OR Apache-2.0: raw Win32 bindings.

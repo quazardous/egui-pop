@@ -471,7 +471,10 @@ const PAGE_MIN_WIDTH: f32 = 240.0;
 /// The tree: each scope, its sections nested under it (those whose
 /// `when` holds). Choosing a scope shows its first section; the arrow
 /// keys moving the focus along the tree show the page they land on.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn nav_tree(
     ui: &mut Ui,
     app: &AppHandle,
@@ -531,7 +534,10 @@ fn nav_tree(
 
 /// The search's hits in the left pane: each section found, then the
 /// items found in it; choosing one lands on it.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn nav_hits(
     ui: &mut Ui,
     app: &AppHandle,
@@ -1141,7 +1147,10 @@ fn action_button(ui: &mut Ui, app: &AppHandle, admin: &Admin, a: &Action, values
 
 /// A row field's cell: the record's value as a toggle, a text or a
 /// choice; a change runs its command with the record and the value.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn row_field(
     ui: &mut Ui,
     app: &AppHandle,
@@ -1251,7 +1260,10 @@ fn row_field(
 
 /// A row's field, when its `when` holds, greyed when its `enabled` does
 /// not.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn row_field_shown(
     ui: &mut Ui,
     app: &AppHandle,

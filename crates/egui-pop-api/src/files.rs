@@ -786,7 +786,13 @@ impl<T> ParentWindow for T where
 /// A window's native handles, per window, for the system's chooser.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
-#[cfg_attr(not(feature = "native-dialogs"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "native-dialogs"),
+    allow(
+        dead_code,
+        reason = "only the native-dialogs chooser reads the parent's handles"
+    )
+)]
 struct Parent(Arc<dyn ParentWindow>);
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -5558,7 +5564,10 @@ impl FilePicker {
     /// ([`browser::PlainDrawer`]): the picker adds its column headers, the
     /// highlight its field drives, its groups' badges and its own rules on a
     /// click, a rubber band choosing several files.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+    )]
     fn entries_view(
         &mut self,
         ui: &mut Ui,
@@ -5769,7 +5778,10 @@ impl FilePicker {
     }
 
     /// What the row just drawn does with the pointer and the keys.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+    )]
     fn row_input(
         &mut self,
         _ui: &mut Ui,
@@ -5790,7 +5802,10 @@ impl FilePicker {
     }
 
     /// What the cell just drawn does with the pointer and the keys.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+    )]
     fn cell_input(
         &mut self,
         ui: &mut Ui,

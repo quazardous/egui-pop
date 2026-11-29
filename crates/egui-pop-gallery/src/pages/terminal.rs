@@ -122,7 +122,10 @@ struct Page {
     log: TerminalState,
     console: Console,
     echo: TerminalState,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "no PTY on the web, so no shell reads it there")
+    )]
     shell: Option<TerminalState>,
     written: usize,
     signals: Vec<String>,

@@ -291,7 +291,10 @@ fn a_library_value_wins_says_its_origin_and_leaves_the_users_file_alone() {
     ));
     assert_eq!(threads(&app), 8, "what everyone reads is the library's");
     assert_eq!(a.layers().origin("settings/compute.threads"), LIBRARY.scope);
-    #[allow(deprecated)]
+    #[allow(
+        deprecated,
+        reason = "covers the deprecated export_layer until it is removed"
+    )]
     let library = a.export_layer(LIBRARY.scope);
     assert_eq!(library["compute.threads"], json!(8));
     app.save().unwrap();

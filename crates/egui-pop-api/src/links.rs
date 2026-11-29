@@ -740,7 +740,10 @@ struct Openers<'a> {
     inside: Option<Arc<dyn Inside>>,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn perform(
     app: &AppHandle,
     req: &Request,

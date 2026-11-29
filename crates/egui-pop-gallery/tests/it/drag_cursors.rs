@@ -159,7 +159,10 @@ fn want_kind(k: DragKind) -> Probe {
     want(hover, drag)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn primary(
     name: &'static str,
     size: [f32; 2],

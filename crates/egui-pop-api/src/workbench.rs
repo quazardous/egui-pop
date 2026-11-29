@@ -5443,7 +5443,10 @@ fn panel_mark(
 /// letter; its indicator's mark while the panel is not shown. A click
 /// opens or closes its flyout (folded) or shows it (`open`); a double
 /// click unfolds the area with it shown.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn strip_icon(
     app: &AppHandle,
     ui: &mut Ui,

@@ -332,7 +332,10 @@ impl<'a> ColorWheel<'a> {
 }
 
 /// The disc's gestures, keys and assistive actions.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn disc(
     ui: &mut Ui,
     response: &Response,
@@ -471,7 +474,10 @@ fn finish(
 }
 
 /// The luminance slider, its changes going through the wheel's hook.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn luminance_slider(
     ui: &mut Ui,
     name: &str,

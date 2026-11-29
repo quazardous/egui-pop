@@ -181,7 +181,13 @@ impl Snap {
 
 /// What a user, a key or an agent asks of a timeline.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(feature = "api"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "api"),
+    allow(
+        dead_code,
+        reason = "only the api feature's steps build some operations"
+    )
+)]
 enum Op {
     SetTime(f64),
     /// From the keys: a step, which pauses.
@@ -1834,7 +1840,10 @@ fn key_act(key: Key, m: Modifiers, repeat: bool, k_held: bool, selected: bool) -
 }
 
 /// `t` snapped as [`Snap`] says (nothing with Alt held, `free`).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn snap_time(
     state: &TimelineState,
     snap: &Snap,
@@ -2102,7 +2111,10 @@ fn commit(
 }
 
 /// The ruler, the range and the grid, under the lanes.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn paint_base(
     p: &egui::Painter,
     tk: &TimelineTokens,
@@ -2178,7 +2190,10 @@ fn paint_base(
 
 /// The tracks' rows and names, and their clips: each its box, what the
 /// painter draws in it, its selection and the edge the pointer would trim.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn paint_tracks(
     p: &egui::Painter,
     tk: &TimelineTokens,
@@ -2268,7 +2283,10 @@ fn paint_tracks(
 }
 
 /// The markers and the playhead, over the lanes.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn paint_over(
     p: &egui::Painter,
     tk: &TimelineTokens,

@@ -26,7 +26,10 @@ use serde_json::Value as Json;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ValueScope(&'static str);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the scopes read as names (`ValueScope::App`), like enum variants"
+)]
 impl ValueScope {
     /// This person on this machine: the settings store.
     pub const App: ValueScope = ValueScope("app");

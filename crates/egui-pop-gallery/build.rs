@@ -91,7 +91,7 @@ fn page_macro() {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let text = format!(
         "// Written by build.rs from `PAGES` in src/lib.rs.\n\
-         #[allow(unused_macros)]\n\
+         #[allow(unused_macros, reason = \"generated for every build; not every build expands it\")]\n\
          macro_rules! for_each_page {{\n    \
          ($callback:ident ! {{ $($args:tt)* }}) => {{\n        \
          $callback! {{\n            {{ $($args)* }}\n{pages}        }}\n    \

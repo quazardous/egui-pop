@@ -409,7 +409,10 @@ impl Renewals {
 /// egui-pop's default thumbnails: the files service's preview providers
 /// (PNG and JPEG with `image`, folders, the system's thumbnails when
 /// installed), made by their worker, visible first.
-#[allow(missing_debug_implementations)]
+#[allow(
+    missing_debug_implementations,
+    reason = "its preview worker and file system have no Debug"
+)]
 pub struct PreviewThumbnails {
     previews: Previews,
     fs: SharedFs,
@@ -952,7 +955,10 @@ impl AgendaSettings {
 }
 
 /// What a mode is given to draw.
-#[allow(missing_debug_implementations)]
+#[allow(
+    missing_debug_implementations,
+    reason = "borrows trait objects (thumbnails, drawer) that have no Debug"
+)]
 pub struct ModeContext<'a> {
     /// In display order: sorted, filtered.
     pub entries: &'a [SourceEntry],
@@ -1225,7 +1231,10 @@ pub trait EntryDrawer {
 
 /// The browser's own drawing: a plain row (name, size, date) or a cell (the
 /// thumbnail and the name), selected and focused as the context says.
-#[allow(missing_debug_implementations)]
+#[allow(
+    missing_debug_implementations,
+    reason = "borrows the application's marks, a closure without Debug"
+)]
 pub struct PlainDrawer<'a> {
     pub entries: &'a [SourceEntry],
     pub selection: &'a Selection,
@@ -1873,7 +1882,10 @@ pub fn paint_cell(ui: &Ui, rect: egui::Rect, e: &SourceEntry, thumbnail: ThumbSt
 /// its entries out. Gives the entries in a row. With `band`, a drag from
 /// the room around the cells draws a rubber band, told to the browser
 /// under that key ([`band_key`]).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn lay_out(
     ui: &mut Ui,
     band: Option<egui::Id>,

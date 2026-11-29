@@ -1151,7 +1151,10 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "the test walks the rows of two matrices side by side"
+    )]
     fn primaries_convert_as_published() {
         // Linear sRGB to Display P3 and to BT.2020 (BT.2087), by rows.
         let p3 = Primaries::conversion(Primaries::Srgb, Primaries::DisplayP3);

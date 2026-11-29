@@ -896,7 +896,6 @@ pub(crate) fn popup_closed(app: &AppHandle, popup: &str) -> bool {
 
 /// Asks for the prompt's current argument. `Some(Some(args))`: all
 /// given; `Some(None)`: given up (Escape); `None`: still asking.
-#[allow(clippy::option_option)]
 fn ask(ui: &mut Ui, prompt: &mut Prompt) -> Option<Option<Json>> {
     let (name, example) = prompt.args[prompt.at].clone();
     let ctx = ui.ctx().clone();

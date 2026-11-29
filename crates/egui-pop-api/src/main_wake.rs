@@ -236,7 +236,10 @@ impl<W: Copy + PartialEq> MainWake<W> {
     /// (`ctx`: the application's context). Call it before handing the
     /// event to eframe.
     pub fn user_event(&mut self, ctx: &egui::Context, event: &eframe::UserEvent) {
-        #[allow(irrefutable_let_patterns)]
+        #[allow(
+            irrefutable_let_patterns,
+            reason = "eframe's UserEvent has a single variant in some builds; the match stays right when it gains more"
+        )]
         if let eframe::UserEvent::RequestRepaint {
             viewport_id,
             when,

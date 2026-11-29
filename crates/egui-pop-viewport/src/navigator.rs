@@ -428,7 +428,10 @@ impl<'a> Navigator<'a> {
 }
 
 /// The navigator's pointer, wheel and keys.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn gestures(
     ui: &mut Ui,
     response: &Response,

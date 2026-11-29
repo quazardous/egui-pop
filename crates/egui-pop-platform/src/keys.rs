@@ -160,9 +160,21 @@ pub struct HotKeys {
     #[cfg(not(target_arch = "wasm32"))]
     registered: Vec<global_hotkey::hotkey::HotKey>,
     /// Keys by hotkey id, read by the event handler.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            dead_code,
+            reason = "no global shortcuts on the web: only the native event handler reads it"
+        )
+    )]
     ids: Arc<Mutex<BTreeMap<u32, String>>>,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            dead_code,
+            reason = "no global shortcuts on the web: only the native event handler reads it"
+        )
+    )]
     status: Option<Arc<SystemKeys>>,
 }
 

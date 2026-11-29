@@ -34,7 +34,10 @@ pub(crate) struct Visible<'a> {
 /// whole is one focusable widget (`id`) of role `role` (a tree, a list
 /// box), named `label`. Returns what
 /// `rows` returned, the view's response and its visible rectangle.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 pub(crate) fn show<R>(
     ui: &mut Ui,
     id: Id,

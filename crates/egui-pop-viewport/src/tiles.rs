@@ -87,7 +87,13 @@ struct Entry {
     baked: bool,
     /// A refused device tile's fallback pixels: asked for again when the
     /// render device changes (read only with the `wgpu` feature).
-    #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "wgpu"),
+        allow(
+            dead_code,
+            reason = "only the GPU path, behind the wgpu feature, reads it"
+        )
+    )]
     fallback: bool,
 }
 
@@ -111,7 +117,13 @@ pub(crate) struct Draw<'a> {
 /// texels prepared by the delivering thread. Only the GPU path reads
 /// them: without the `wgpu` feature they are queued and never read.
 #[derive(Debug)]
-#[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "wgpu"),
+    allow(
+        dead_code,
+        reason = "only the GPU path, behind the wgpu feature, reads it"
+    )
+)]
 pub(crate) enum GpuData {
     Scene(Vec<f32>),
     Texels(Vec<u8>),
@@ -140,7 +152,13 @@ impl GpuQueue {
     /// What a paint takes in: the uploads, less those released since they
     /// were queued (a tile replaced within a frame: dropped here, with
     /// what a device tile keeps alive), and the textures to release.
-    #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "wgpu"),
+        allow(
+            dead_code,
+            reason = "only the GPU path, behind the wgpu feature, reads it"
+        )
+    )]
     pub(crate) fn drain(&mut self) -> (Vec<Upload>, Vec<u64>) {
         let frees = std::mem::take(&mut self.frees);
         let mut uploads = std::mem::take(&mut self.uploads);

@@ -626,7 +626,10 @@ impl GraphExport {
         w.out.push_str("</g>\n");
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+    )]
     fn node(
         &self,
         w: &mut Svg,

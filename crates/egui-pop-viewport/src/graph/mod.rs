@@ -2136,7 +2136,10 @@ impl Cx<'_, '_, '_> {
     /// `right`, never past half the room from `left`: its text small in
     /// its colour, elided, its detail (or its whole text when elided) as
     /// a tooltip. Gives where the title ends.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+    )]
     fn status_ui(
         &self,
         ui: &mut Ui,

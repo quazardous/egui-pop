@@ -1,6 +1,9 @@
 //! The one place that borrows raw handles (`unsafe`).
 
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "the crate's one module that borrows raw handles"
+)]
 
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,

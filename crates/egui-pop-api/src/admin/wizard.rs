@@ -650,7 +650,10 @@ fn stepper_row(
 /// A step's page: its title and description, its groups in inset boxes,
 /// its draft fields with their problems under them, the step's own
 /// problems at the end.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn step_page(
     ui: &mut Ui,
     app: &AppHandle,

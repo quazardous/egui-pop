@@ -33,7 +33,7 @@
 //! - [`rows_least`]: the least height of a section of rows.
 //!
 //! ```
-//! # #![allow(deprecated)]
+//! # #![allow(deprecated, reason = "the example uses a deprecated item")]
 //! use egui_pop_model::sections::{DragMode, Placed, plan_drag};
 //!
 //! let section = |height| Placed { open: true, least: 50.0, height };

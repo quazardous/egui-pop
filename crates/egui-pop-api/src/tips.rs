@@ -1053,7 +1053,10 @@ fn card(
 
 /// [`card`] with a shadow, and `corner` drawn at the end of the heading
 /// (a close button).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn card_in(
     ui: &mut Ui,
     app: &AppHandle,

@@ -444,7 +444,7 @@ pub fn set_corners(hwnd: isize, corners: Corners) -> Result<(), Error> {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "the crate's one module of Win32 calls")]
 mod sys {
     //! The Win32 calls. Every `unsafe` block is a documented Win32 call
     //! on the window the caller passed, from its own thread.

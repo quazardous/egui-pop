@@ -227,7 +227,10 @@ const LAID: Slot<Vec<Laid>> = Slot::summarised("core.sections.laid", laid_summar
 
 /// Each section in a few words, for the debug bridge: all of them fit in
 /// a slot's summary, which `Debug` and the rectangles would not.
-#[allow(clippy::ptr_arg)] // A slot's summary takes a reference to its value.
+#[allow(
+    clippy::ptr_arg,
+    reason = "a slot's summary takes a reference to its value"
+)]
 fn laid_summary(laid: &Vec<Laid>) -> String {
     let parts: Vec<String> = laid
         .iter()

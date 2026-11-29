@@ -89,7 +89,10 @@ pub(super) fn canonical(pdf: &[u8], title: &str) -> Option<Vec<u8>> {
 }
 
 /// The objects by number, the catalogue's number and the metadata's.
-#[allow(clippy::type_complexity)]
+#[allow(
+    clippy::type_complexity,
+    reason = "a private parser's result, each part named in its doc comment"
+)]
 fn parse(pdf: &[u8]) -> Option<(BTreeMap<u32, Object<'_>>, u32, Option<u32>)> {
     let mut objects = BTreeMap::new();
     let mut at = find(pdf, b"\n\n", 0)? + 2;

@@ -1762,7 +1762,10 @@ pub fn command_row(
 /// A submenu button with a painted arrow in the menu's last column,
 /// opening on hover as egui's `SubMenuButton` does; where its label
 /// starts in the row.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn declared_submenu(
     ui: &mut Ui,
     app: &AppHandle,

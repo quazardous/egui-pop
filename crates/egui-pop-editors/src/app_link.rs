@@ -37,7 +37,10 @@ mod stand_in {
     }
 
     /// A step's outcome: without an application, its default ran.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "without the api feature no step runs, so no outcome is built"
+    )]
     pub(crate) enum Outcome {
         Done(Result<Json, String>),
         Vetoed { by: String, reason: String },
