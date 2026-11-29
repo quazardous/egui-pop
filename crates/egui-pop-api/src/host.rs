@@ -651,6 +651,22 @@ pub fn redact_private(v: &mut Json) {
                 }
                 return;
             }
+            // A step's trace (the `steps` collector's runs) asked with
+            // private arguments (`steps::PRIVATE`).
+            let trace = o.contains_key("step") && o.contains_key("asked");
+            if trace && o.get("private") == Some(&Json::Bool(true)) {
+                for key in ["asked", "args"] {
+                    if let Some(x) = o.get_mut(key) {
+                        *x = Json::from(REDACTED);
+                    }
+                }
+                match o.get_mut("result") {
+                    Some(Json::Object(r)) => r.values_mut().for_each(|x| *x = Json::from(REDACTED)),
+                    Some(Json::Null) | None => {}
+                    Some(x) => *x = Json::from(REDACTED),
+                }
+                return;
+            }
             let run = o.contains_key("id") && o.contains_key("origin") && o.contains_key("result");
             if run && o.get("private") == Some(&Json::Bool(true)) {
                 if let Some(x) = o.get_mut("args") {

@@ -449,8 +449,14 @@ included, unless the user or the application withholds it:
 - **What others ran stays private too.** The user may run a private
   command, or a granted agent: its arguments, result and error reach
   the journal (`command.dispatched`, `command.done`,
-  `command.failed`, each marked `"private": true` in its data) and the
-  `commands` collector's run `history` (marked `"private": true`). The
+  `command.failed`, each marked `"private": true` in its data), the
+  `commands` collector's run `history` (marked `"private": true`), and,
+  when it ran through the bridge (`commands.run`), the call's own
+  `debug.call` step: its events (`debug.call`, `debug.call.vetoed`,
+  `debug.call.refused`, marked `"private": true` in their data) and its
+  trace in the `steps` collector (marked `"private": true`). A step
+  asked with `"private": true` in its arguments
+  (`egui_pop_api::steps::PRIVATE`) is marked so whatever it is. The
   socket redacts them at read time, per reader: an agent whose grant
   withholds private data reads `"<private>"` in their place in every
   `snapshot`, `call` and `wait` answer
