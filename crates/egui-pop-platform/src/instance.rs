@@ -400,11 +400,13 @@ fn hand_over(name: interprocess::local_socket::Name<'_>, launch: &Launch) -> io:
 
 #[cfg(not(target_arch = "wasm32"))]
 fn receive(stream: interprocess::local_socket::Stream, to: &Launches) -> io::Result<()> {
-    use interprocess::local_socket::prelude::*;
     use std::io::{BufRead as _, BufReader, Write as _};
 
+    // The peer's credentials are read on Linux only: the prelude's
+    // stream trait is needed there alone.
     #[cfg(target_os = "linux")]
     {
+        use interprocess::local_socket::prelude::*;
         use std::os::unix::fs::MetadataExt as _;
         let own = std::fs::metadata("/proc/self")?.uid();
         let peer = stream.peer_creds()?.euid();
