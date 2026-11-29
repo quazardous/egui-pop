@@ -116,6 +116,28 @@ record dot and an LED that is off on the panel and menus, the swatch
 outline, the outline against the accent and danger dots) are checked in
 every built-in theme ([tokens](tokens.md#contrast)).
 
+## Symbols with tooltips, not redundant text
+
+A guideline for applications built on egui-pop (2026-11-29): a state or
+a condition shows as a symbol, and its reason in plain words goes in the
+symbol's tooltip, not in a line of text beside it.
+
+- **A symbol per kind of state**, from the icon registry
+  ([icons](icons.md), section 4; `egui_pop_core::icon::registry`): a
+  plug for an unplugged disk (`phosphor:plugs`), a struck-through
+  network glyph for an offline machine (`phosphor:wifi-slash`). Two
+  kinds of state never share a glyph.
+- **The reason in the tooltip**, in plain words ("Unplugged: last seen
+  on 26 November"). `Indicator::name` sets it, and the tooltip defaults
+  to it; on any other widget, `egui_pop_core::tooltip::TooltipExt::tip`.
+- **The accessible name is that reason**: a screen reader and an agent
+  read what the tooltip says. Colour is never the only carrier.
+- **Progress** is the icon with a compact ring or bar
+  (`Indicator::pip(Pip::Progress(f))`), the details (what, how far, how
+  long) in the tooltip.
+- **On-screen text is for actions and details**: a Reconnect button, a
+  path, a count. It does not repeat what the symbol says.
+
 ## Agents and tests
 
 Marks with an `id(..)` are recorded each pass. `indicator::drawn(ctx)`
