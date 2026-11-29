@@ -21,8 +21,8 @@
 //! application's to act on.
 //!
 //! A panel goes further than the picker's list, each part opt-in: a section
-//! that folds ([`PlaceSection::foldable`]) or says what it lacks
-//! ([`PlaceSection::empty`]); an item with a line shown under its name
+//! that folds ([`PlaceSection::foldable`]), says what it lacks
+//! ([`PlaceSection::empty`]) or has no heading ([`PlaceSection::untitled`]); an item with a line shown under its name
 //! ([`PlaceItem::line`]), a badge in a tone ([`PlaceItem::badge_tone`]) and
 //! a toggle of the application's (a pin, [`PlaceToggle`]); and room under
 //! an item or a section for the application's own content
@@ -395,7 +395,8 @@ impl PlaceItem {
 }
 
 /// A titled list of places: the system's folders, the devices, or an
-/// application's ("Cards", "Services").
+/// application's ("Cards", "Services"); or an untitled one, its rows shown
+/// without a heading ([`PlaceSection::untitled`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PlaceSection {
@@ -416,6 +417,10 @@ pub struct PlaceSection {
     /// Shown even without items or an empty line: its content comes from
     /// [`PlacesPanel::under_section`].
     pub keep: bool,
+    /// Drawn without a heading or a fold arrow, its rows shown directly
+    /// ([`PlaceSection::untitled`]); its title is then only the name a
+    /// screen reader gives its group.
+    pub untitled: bool,
 }
 
 impl PlaceSection {
@@ -428,6 +433,22 @@ impl PlaceSection {
             open: None,
             empty: None,
             keep: false,
+            untitled: false,
+        }
+    }
+
+    /// A section without a heading: no title drawn and no fold arrow, its
+    /// rows shown directly (a library's top rows, "All photos", above the
+    /// titled sections). It stays one group for assistive technology,
+    /// named `name` ("Library"), which no one sees. Folding
+    /// ([`PlaceSection::foldable`], [`PlaceSection::open`]) is ignored: a
+    /// section without a band has nothing to fold by.
+    ///
+    /// Need (data): a list of places without a heading.
+    pub fn untitled(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            untitled: true,
+            ..Self::new(id, name)
         }
     }
 
@@ -811,6 +832,17 @@ impl<'a> PlacesPanel<'a> {
                         ui.add_space(t.space.s);
                     }
                     match section.fold {
+                        _ if section.untitled => {
+                            // No heading: the rows, grouped and named for
+                            // assistive technology alone.
+                            ui.scope_builder(
+                                egui::UiBuilder::new()
+                                    .id_salt(("untitled", &section.id))
+                                    .accessibility_role(egui::accesskit::Role::Group)
+                                    .accessibility_label(section.title.clone()),
+                                |ui| self.section_body(ui, section, &mut out),
+                            );
+                        }
                         None => {
                             section_title(ui, &section.title);
                             self.section_body(ui, section, &mut out);

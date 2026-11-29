@@ -2171,6 +2171,8 @@ egui-pop-scrollable-content = Scrollable content
 
 egui-pop-section-resize = Resize { $section }
 
+egui-pop-segmented-more = More choices: { $control }
+
 egui-pop-settings-at-default = { $setting } is at its default
 
 egui-pop-settings-fonts = Fonts

@@ -7472,6 +7472,59 @@ fn a_kit_restyles_egui_s_small_widgets_from_the_theme_alone() {
     h.page_shot("builtins-kit-toggles");
 }
 
+/// The segmented controls at the foot of the builtins page: a radio group
+/// driven by the arrows, and a narrow one folding its last modes into
+/// "More choices".
+#[test]
+fn the_builtins_page_shows_segmented_controls_wide_and_folded() {
+    use egui::accesskit::{Role, Toggled};
+    let mut h = harness(options("pop-dark", Density::Comfortable, "builtins"));
+    h.run();
+    h.get_by_role_and_label(Role::RadioGroup, "Browse by")
+        .scroll_to_me();
+    h.run();
+    let albums = h
+        .get_by_role_and_label(Role::RadioGroup, "Browse by")
+        .get_by_role_and_label(Role::RadioButton, "Albums")
+        .accesskit_node()
+        .toggled();
+    assert_eq!(albums, Some(Toggled::True));
+    h.get_by_role_and_label(Role::RadioGroup, "Browse by")
+        .get_by_role_and_label(Role::RadioButton, "Albums")
+        .focus();
+    h.run();
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    let keywords = h
+        .get_by_role_and_label(Role::RadioGroup, "Browse by")
+        .get_by_role_and_label(Role::RadioButton, "Keywords");
+    assert!(keywords.is_focused());
+    assert_eq!(keywords.accesskit_node().toggled(), Some(Toggled::True));
+    let narrow = h.get_by_role_and_label(Role::RadioGroup, "Browse by, narrow");
+    assert!(narrow.query_all_by_role(Role::RadioButton).count() < 5);
+    assert!(
+        h.query_by_label("More choices: Browse by, narrow")
+            .is_some()
+    );
+    h.remove_cursor();
+    h.run();
+    // A scope's group node has no rect of its own: its options' rects,
+    // with the narrow one's "More choices" button.
+    let rect = ["Browse by", "Browse by, narrow"]
+        .into_iter()
+        .flat_map(|g| {
+            h.get_by_role_and_label(Role::RadioGroup, g)
+                .query_all_by_role(Role::RadioButton)
+                .map(|n| n.rect())
+                .collect::<Vec<_>>()
+        })
+        .chain([h.get_by_label("More choices: Browse by, narrow").rect()])
+        .reduce(egui::Rect::union)
+        .expect("options");
+    let mut results = egui_kittest::SnapshotResults::new();
+    results.add(h.try_shot_of("builtins-segmented", rect.expand(4.0)));
+}
+
 #[test]
 fn egui_s_widgets_in_a_scope_follow_their_kit_component() {
     let mut h = harness(options("pop-dark", Density::Comfortable, "scoped"));
@@ -9569,6 +9622,29 @@ fn the_places_page_pins_folds_and_gives_the_app_its_room() {
     assert_eq!(band(&h), Some(false));
     assert_eq!(h.query_all_by_label("Import again").count(), 0);
     assert!(h.query_by_label("Last: folded history").is_some());
+}
+
+/// The Library column's top rows sit in an untitled section: no heading,
+/// no fold band, one group named for screen readers.
+#[test]
+fn the_places_page_shows_an_untitled_section_without_a_heading() {
+    use egui::accesskit::Role;
+    let mut h = harness(options("pop-dark", Density::Comfortable, "places"));
+    h.run();
+    assert!(
+        h.query_by_role_and_label(Role::Heading, "Library")
+            .is_none(),
+        "no heading drawn"
+    );
+    let group = h.get_by_role_and_label(Role::Group, "Library");
+    assert!(group.query_by_label("All photos").is_some());
+    h.get_by_label("All photos").click();
+    h.run();
+    assert!(h.query_by_label("Last: scoped to all photos").is_some());
+    assert_eq!(
+        h.get_by_label("All photos").accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
 }
 
 /// A detected camera shows its photo in its icon's place: an in-memory

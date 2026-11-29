@@ -380,7 +380,10 @@ which swaps the first two (`SetFolder`).
   (`PlaceSection::foldable`; `PlaceSection::open` when the application keeps
   the state, the user's clicks in `PlacesOutput::folded`), says what it lacks
   when empty (`PlaceSection::empty`, "No cards") or stays for the
-  application's content (`PlaceSection::keep`). An item shows a line under
+  application's content (`PlaceSection::keep`). An untitled section
+  (`PlaceSection::untitled`, a library's "All photos" above its titled
+  sections) draws no heading and no fold band, its rows shown directly;
+  it stays a group for screen readers, named by the name it was given. An item shows a line under
   its name, said as its description (`PlaceItem::line`: why in a word, never
   in a tip only), a badge in a tone (`PlaceItem::badge_tone`, a warning ▲),
   and a toggle at its end (`PlaceToggle`, a pin), reported in

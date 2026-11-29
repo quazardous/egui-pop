@@ -202,6 +202,9 @@ fn library_sections(state: &State) -> Vec<PlaceSection> {
         }
     };
     vec![
+        // The Library's own rows, above the titled sections: no heading.
+        PlaceSection::untitled("library", "Library")
+            .item(PlaceItem::new("all", "All photos").icon("phosphor:images")),
         PlaceSection::new("folders", "Folders")
             .item(
                 PlaceItem::new("disk", "Photos disk")
@@ -246,7 +249,10 @@ fn library(ui: &mut Ui, state: &mut State) {
         drag::start(ui.ctx(), "photos", Photo("harbour.jpg"));
     }
     let sections = library_sections(state);
-    let set: Vec<&str> = state.scopes.iter().flatten().map(String::as_str).collect();
+    let mut set: Vec<&str> = state.scopes.iter().flatten().map(String::as_str).collect();
+    if set.is_empty() {
+        set.push("all");
+    }
     let mut dropped = None;
     let out = PlacesPanel::new("gallery.places.library", &sections)
         .selected_set(&set)
@@ -274,11 +280,15 @@ fn library(ui: &mut Ui, state: &mut State) {
         state.last = format!("dropped {photo} on {album}");
         state.dropped.push((album, photo.to_owned()));
     }
-    if let Some((section, item)) = out.chosen
-        && let Some(n) = SCOPES.iter().position(|s| *s == section)
-    {
-        state.last = format!("scoped {section} to {}", item.name);
-        state.scopes[n] = Some(item.id);
+    if let Some((section, item)) = out.chosen {
+        if let Some(n) = SCOPES.iter().position(|s| *s == section) {
+            state.last = format!("scoped {section} to {}", item.name);
+            state.scopes[n] = Some(item.id);
+        } else if item.id == "all" {
+            // All photos: every scope let go.
+            state.last = "scoped to all photos".to_owned();
+            state.scopes = Default::default();
+        }
     }
     if let Some((id, open)) = out.expanded {
         if id == "Animals" {

@@ -689,6 +689,7 @@ call:
 | `egui::ComboBox::from_id_salt(id)`, `ComboBox::new(id, label)` | `widgets::combo_box(id)`, `widgets::combo_box_labelled(id, label)` |
 | a selectable label used as an on/off option | `ui.add(widgets::ToggleChip::new(&mut on, "Aa").name("Match case"))` |
 | a checkbox drawn as a switch (egui has none) | `widgets::switch(ui, &mut on, text)`, or `ui.add(widgets::Switch::new(..))` |
+| a row of `selectable_value` buttons for a few exclusive modes (egui has no segmented control) | `ui.add(widgets::Segmented::new(id, &mut mode, options).name("View"))`, each a `widgets::SegmentOption::new(value, label)` with an optional `.icon("phosphor:…")` |
 
 ```rust
 use egui_pop::core::widgets;
@@ -728,6 +729,16 @@ fn options(ui: &mut egui_pop::egui::Ui, wrap: &mut bool, mode: &mut usize) {
   `indeterminate` must differ (`DISTINCT_GLYPHS`).
 - A toggle chip is a checkbox for assistive technology, named by
   `ToggleChip::name`; `ToggleChip::glyph` draws an icon on it.
+- A segmented control (`Segmented`) is a radio group for assistive
+  technology, named by `Segmented::name`, each option a radio button
+  checked while selected. Each option is the `toggle-chip` component
+  (`selected` for the chosen one), its icon from the registry at
+  `size.icon.inline`, `space.xs` before its label. It is one Tab stop:
+  Left and Right select the option before or after (round), Home and End
+  the first and the last, a disabled option passed over. A row too narrow
+  folds its last options into a "More choices" menu (`Glyph::More`, as a
+  toolbar does), the selected option staying in the row; or it wraps or
+  scrolls (`SegmentOverflow`).
 - A switch is a switch for assistive technology (AccessKit's `Switch`
   role, toggled while on), named by its label or `Switch::name`; Space
   and Enter toggle it when focused. Its `width` is the track's height

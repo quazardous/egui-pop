@@ -4969,7 +4969,9 @@ impl FilePicker {
                 continue;
             }
             ui.add_space(t.space.s);
-            places::section_title(ui, &section.title);
+            if !section.untitled {
+                places::section_title(ui, &section.title);
+            }
             for (item, path) in folders {
                 let r = ui
                     .push_id((&section.id, &item.id), |ui| {

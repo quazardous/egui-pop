@@ -454,3 +454,62 @@ fn a_selected_set_selects_one_item_in_each_of_several_sections() {
     assert_eq!(toggled("Family"), Some(Toggled::False));
     assert_eq!(toggled("Photos disk"), Some(Toggled::False));
 }
+
+#[test]
+fn an_untitled_section_draws_no_heading_nor_fold_and_is_a_named_group() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(240.0, 320.0))
+        .build_ui_state(
+            |ui, p: &mut Panel| {
+                let out = PlacesPanel::new("test.untitled", &p.sections)
+                    .selected(p.at.as_deref())
+                    .show(ui);
+                if let Some((section, item)) = out.chosen {
+                    p.at = Some(item.id.clone());
+                    p.chosen.push((section, item.id));
+                }
+            },
+            Panel {
+                sections: vec![
+                    // Folding asked for is ignored: no band to fold by.
+                    PlaceSection::untitled("top", "Library")
+                        .foldable(true)
+                        .item(PlaceItem::new("all", "All photos"))
+                        .item(PlaceItem::new("recent", "Recent imports")),
+                    PlaceSection::new("albums", "Albums").item(PlaceItem::new("family", "Family")),
+                ],
+                ..Panel::default()
+            },
+        );
+    h.run();
+    assert!(
+        h.query_by_role_and_label(Role::Heading, "Library")
+            .is_none(),
+        "no heading is drawn"
+    );
+    assert!(
+        h.query_all_by_role(Role::Button)
+            .all(|n| n.accesskit_node().label().as_deref() != Some("Library")),
+        "no fold band is drawn"
+    );
+    let group = h.get_by_role_and_label(Role::Group, "Library");
+    assert!(
+        group.query_by_label("All photos").is_some(),
+        "its rows are in its group"
+    );
+    // The rows come straight, in the panel's keyboard order.
+    h.get_by_label("All photos").focus();
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert!(h.get_by_label("Family").is_focused());
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().chosen, [("albums".into(), "family".into())]);
+    assert_eq!(
+        h.get_by_label("Albums").accesskit_node().role(),
+        Role::Heading
+    );
+}
