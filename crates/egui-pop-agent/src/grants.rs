@@ -22,6 +22,19 @@
 //! The bridge's mode stays the ceiling: under `BridgeMode::ReadOnly` no
 //! grant makes an agent write.
 //!
+//! **Private data allowed by the host.** An application with its own
+//! switch for private data ("agents may read private data without a
+//! grant", say) hands it to egui-pop through [`set_private_allowed`] (or
+//! [`AgentGrantsExt::agent_private_allowed`] on the builder): while the
+//! hook answers `true`, every agent is treated as if its grant included
+//! private data ([`Grant::private`]): no `CommandSpec::private` command
+//! is refused for it, `inspect` is not refused for it, and nothing is
+//! redacted in what it reads ([`redacted_for`]). The hook is asked at
+//! each request, so a change of the switch applies at once. The grants
+//! themselves are left as they are (the Agents page still shows them),
+//! and without a hook nothing changes: private data stays withheld from
+//! a grant without it.
+//!
 //! **Enforced** in two places, fail-closed:
 //!
 //! - the socket checks each `call` and `ui` action before it runs or is
@@ -68,6 +81,9 @@ pub const GRANTS: &str = "pop.agent.grants";
 pub const PRIORITY: i32 = 10_000;
 /// The plugin [`AgentGrantsExt::agent_grants`] adds.
 pub const GRANTS_PLUGIN: PluginId = PluginId::from_static("egui_pop.agent_grants");
+/// The plugin [`AgentGrantsExt::agent_private_allowed`] adds.
+pub const PRIVATE_ALLOWED_PLUGIN: PluginId =
+    PluginId::from_static("egui_pop.agent_private_allowed");
 
 /// The commands that write a value, held to [`Grant::values`].
 const VALUE_WRITES: [&str; 2] = ["value.set", "value.reset"];
@@ -266,9 +282,14 @@ impl AgentGrants {
     }
 }
 
+/// The host's answer to "is private data allowed for agents right
+/// now?" ([`set_private_allowed`]).
+pub type PrivateAllowedFn = dyn Fn(&AppHandle) -> bool;
+
 #[derive(Default)]
 struct State {
     grants: RefCell<AgentGrants>,
+    private_allowed: RefCell<Option<Rc<PrivateAllowedFn>>>,
 }
 
 fn state(app: &AppHandle) -> Rc<State> {
@@ -285,8 +306,39 @@ pub fn set_grants(app: &AppHandle, grants: AgentGrants) {
     *state(app).grants.borrow_mut() = grants;
 }
 
+/// Sets the host's hook: while `allowed` answers `true`, every agent
+/// reads private data whatever its grant says ([`Grant::private`]).
+/// Asked at each request, so a change of the application's switch
+/// applies at once; replaces an earlier hook.
+pub fn set_private_allowed(app: &AppHandle, allowed: impl Fn(&AppHandle) -> bool + 'static) {
+    *state(app).private_allowed.borrow_mut() = Some(Rc::new(allowed));
+}
+
+/// Removes the host's hook: grants alone decide again.
+pub fn clear_private_allowed(app: &AppHandle) {
+    *state(app).private_allowed.borrow_mut() = None;
+}
+
+/// Whether the host allows private data for every agent right now: its
+/// hook's answer ([`set_private_allowed`]), `false` without one.
+pub fn private_allowed(app: &AppHandle) -> bool {
+    let hook = state(app).private_allowed.borrow().clone();
+    hook.is_some_and(|f| f(app))
+}
+
+/// The grant `origin` is held to, with private data on while the host
+/// allows it ([`private_allowed`]).
+fn effective_grant(app: &AppHandle, origin: &Origin) -> Option<Grant> {
+    let mut grant = grant_of(app, origin)?;
+    if !grant.private && private_allowed(app) {
+        grant.private = true;
+    }
+    Some(grant)
+}
+
 /// The grant `origin` is held to: `None` when it is not one of the
-/// socket's agents.
+/// socket's agents. This is the grant as set, without the host's
+/// [`private_allowed`].
 pub fn grant_of(app: &AppHandle, origin: &Origin) -> Option<Grant> {
     let Origin::Agent(id) = origin else {
         return None;
@@ -309,12 +361,13 @@ pub fn grant_of(app: &AppHandle, origin: &Origin) -> Option<Grant> {
 
 /// Whether `origin` reads private data (places, people, file paths):
 /// `false` only for one of the socket's agents whose grant withholds it
-/// ([`Grant::private`]). A handler whose result only partly is private
+/// ([`Grant::private`]) while the host does not allow it
+/// ([`private_allowed`]). A handler whose result only partly is private
 /// leaves those parts out when it is `false` (a photo list without its
 /// places, say), rather than being refused whole as a command declared
 /// `CommandSpec::private` is.
 pub fn reads_private(app: &AppHandle, origin: &Origin) -> bool {
-    grant_of(app, origin).is_none_or(|g| g.private)
+    effective_grant(app, origin).is_none_or(|g| g.private)
 }
 
 /// `answer` as `origin` may read it: what private commands carry (their
@@ -332,7 +385,7 @@ pub fn redacted_for(app: &AppHandle, origin: &Origin, mut answer: Json) -> Json 
 
 /// Why `origin`'s grant refuses running `command` with `args`.
 fn command_refusal(app: &AppHandle, origin: &Origin, command: &str, args: &Json) -> Option<String> {
-    let grant = grant_of(app, origin)?;
+    let grant = effective_grant(app, origin)?;
     let spec = CommandId::new(command).ok().and_then(|id| app.command(&id));
     let read_only = spec.as_ref().is_some_and(|s| s.read_only);
     let private = spec.as_ref().is_some_and(|s| s.private);
@@ -370,7 +423,7 @@ pub(crate) fn ui_refusal(app: &AppHandle, origin: &Origin) -> Option<String> {
 /// `inspect` reads the screen and drives the interface, so it needs the
 /// `ui` grant, and private data, which a screenshot or the tree may show.
 pub(crate) fn inspect_refusal(app: &AppHandle, origin: &Origin) -> Option<String> {
-    let grant = grant_of(app, origin)?;
+    let grant = effective_grant(app, origin)?;
     if !grant.ui {
         return Some(
             "the agent may not use `inspect` (the screen, the tree and input): its grant has no `ui`"
@@ -455,11 +508,47 @@ pub trait AgentGrantsExt: Sized {
     /// The socket's agents are held to `grants` (once; later changes
     /// through [`set_grants`]).
     fn agent_grants(self, grants: AgentGrants) -> Self;
+
+    /// The host's hook on private data: while `allowed` answers `true`,
+    /// every agent reads private data whatever its grant says (see
+    /// [`set_private_allowed`], which changes or sets it later).
+    fn agent_private_allowed(self, allowed: impl Fn(&AppHandle) -> bool + 'static) -> Self;
 }
 
 impl AgentGrantsExt for AppBuilder {
     fn agent_grants(self, grants: AgentGrants) -> Self {
         self.plugin(GrantsPlugin(grants))
+    }
+
+    fn agent_private_allowed(self, allowed: impl Fn(&AppHandle) -> bool + 'static) -> Self {
+        self.plugin(PrivateAllowedPlugin(Some(Rc::new(allowed))))
+    }
+}
+
+/// Sets the host's private-data hook when the application connects its
+/// plugins.
+struct PrivateAllowedPlugin(Option<Rc<PrivateAllowedFn>>);
+
+impl std::fmt::Debug for PrivateAllowedPlugin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PrivateAllowedPlugin")
+    }
+}
+
+impl Plugin for PrivateAllowedPlugin {
+    fn id(&self) -> PluginId {
+        PRIVATE_ALLOWED_PLUGIN
+    }
+
+    fn title(&self) -> String {
+        "Agent private data".into()
+    }
+
+    fn connect(&mut self, ctx: &mut Ctx<'_>) -> Result<(), PluginError> {
+        if let Some(f) = self.0.take() {
+            *state(&ctx.app()).private_allowed.borrow_mut() = Some(f);
+        }
+        Ok(())
     }
 }
 

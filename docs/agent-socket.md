@@ -468,6 +468,24 @@ included, unless the user or the application withholds it:
 - Only commands are judged: a collector action has no private flag, so
   an application keeps private data out of what its collectors offer
   agents, or offers it through a private command.
+- **The host's switch.** An application with its own setting for
+  private data (agents may read it without a grant, say) hands it over
+  with a hook: while it answers `true`, every agent is treated as if its
+  grant had `private` (no private command refused, `inspect` not refused
+  for it, nothing redacted). It is asked at each request, so turning the
+  setting on or off applies at once; the grants are left as they are,
+  and without a hook nothing changes.
+
+  ```rust
+  use egui_pop_agent::AgentGrantsExt as _;
+
+  let app = App::builder()
+      .agent_private_allowed(|app| app.value::<bool>("settings/agents/private").unwrap_or(false));
+  ```
+
+  Later, or from a plugin: `grants::set_private_allowed(app, |app| ..)`,
+  `grants::clear_private_allowed(app)`; `grants::private_allowed(app)`
+  reads its answer.
 
 **The escape hatch.** Before grants, an unpaired client wrote whatever
 the mode allowed. A scenario runner is
