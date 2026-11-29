@@ -155,14 +155,12 @@ impl<'a, V: PartialEq + Clone> Segmented<'a, V> {
 
     /// Its name for assistive technology ("View", "Browse by"): the radio
     /// group's, and its "More choices" button's.
-    #[must_use]
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self
     }
 
     /// What it does with the options that do not fit.
-    #[must_use]
     pub fn overflow(mut self, overflow: SegmentOverflow) -> Self {
         self.overflow = overflow;
         self
