@@ -8,6 +8,167 @@ egui minor. Each crate has its own version
 names the crate it changes, and a release lists the versions it
 publishes.
 
+## 0.22.0 (2026-11-29)
+
+Published: egui-pop-model 0.14.1, egui-pop-core 0.18.2, egui-pop-api 0.20.0, egui-pop-test 0.21.0, egui-pop-i18n 0.20.0, egui-pop-agent 0.15.0, egui-pop-editors 0.20.0, egui-pop-platform 0.20.0, egui-pop-views 0.21.0, egui-pop-imaging 0.20.0, egui-pop 0.22.0.
+
+### Breaking changes
+
+- egui-pop, egui-pop-agent, egui-pop-api, egui-pop-editors, egui-pop-i18n, egui-pop-imaging, egui-pop-model, egui-pop-platform, egui-pop-test, egui-pop-views: Every panel may float unless its spec opts out (`PanelSpec::floatable(false)`):
+  `PanelSpec::new` now makes a floatable panel. The panel menu always lists
+  Float for a docked panel, greyed with its reason when the panel may not
+  float. "Float group" (the tab menu and the group menu) floats a docked tab
+  group whole, as one floating group of tabs (`Change::FloatGroup`,
+  `workbench.panel.float` with `group`, `Layout::float_tabs`); Dock back puts
+  the whole group back where it was. The new setting "Floating panels"
+  (`workbench.float_panels`: `any` or `palettes`) narrows which panels may
+  float.
+
+  To move: `Change::FloatGroup` is a new variant of `workbench::Change`;
+  an exhaustive `match` on it takes an arm for it.
+- egui-pop, egui-pop-i18n, egui-pop-views: A library badge can be an icon: `Badge::icon("phosphor:plugs", "offline")`
+  draws an icon of the registry on a pill of its tone, in the cell's bottom
+  right row with the text badges, its name as its tooltip. `Badge::named`
+  gives a text badge a name in words ("R+J" named "RAW+JPG"). A grid cell's
+  accessible name now says its badges after the image's name
+  (`IMG_0001.CR3 · offline · 3 versions`), as the file browser says its
+  entries' marks; a cell without badges keeps its bare name. An icon badge's
+  id for agents is `library.badge:<image>:<name>`. A badge as the file
+  browser's chip keeps its icon and name.
+
+  Breaking: `Badge` gains the public fields `icon` and `name`; a badge built
+  as a struct literal adds them (`..`-less literals no longer compile).
+- egui-pop-agent: An unpaired agent on the debug socket reads no private data by default:
+  `AgentGrants::unpaired` is now `Grant::read_only().private(false)`
+  (was `Grant::read_only()`). An agent is an actor, not an implicit admin,
+  so places, people and file paths need pairing (the paired default, the
+  editor preset, still reads them) or an explicit grant. A command
+  declared `CommandSpec::private` is refused to an unpaired agent, with a
+  reason that says pairing or a grant with `private` unlocks it, and a
+  mixed result leaves its private parts out (`grants::reads_private`).
+  This is a breaking default change. To move: pair the agent (a
+  pre-issued token for scenario runners), or keep the old default with
+  `AgentGrants::new().unpaired(Grant::read_only())`, or let the user show
+  private data to unpaired clients on the Agents page.
+- egui-pop, egui-pop-api: `workbench::Change` is `#[non_exhaustive]`: a new kind of workbench
+  change is no longer a breaking change. To move: a `match` on `Change`
+  outside egui-pop keeps a `_` arm.
+
+### Features
+
+- egui-pop-agent: An application's own switch for private data now covers the agent
+  socket's protections too: `AgentGrantsExt::agent_private_allowed(|app|
+  ..)` on the builder, or `grants::set_private_allowed(app, ..)` later,
+  gives a hook asked at each request. While it answers `true`, every agent
+  is treated as if its grant included private data: a command declared
+  `CommandSpec::private` is not refused, `inspect` is not refused for it,
+  and the journal, `wait` events and the `commands` collector's run history
+  are read unredacted. `grants::private_allowed(app)` reads the answer and
+  `grants::clear_private_allowed(app)` removes the hook. Without a hook
+  nothing changes: grants alone decide.
+- egui-pop, egui-pop-api: An application words its arrangements its own way:
+  `AppBuilder::arrangement_strings(ArrangementStrings::new(save_as,
+  save_title, save_verb, suggested))` replaces the layout menu's "Save the
+  current arrangement as…", the save dialog's title and button and the
+  name it suggests by whole strings under its own keys, translated by its
+  catalogues (a "Studio layout" instead of an "arrangement"). Without it,
+  egui-pop's texts stay.
+- egui-pop, egui-pop-api: An application gives a command a live title and tooltip on the bus
+  (`pop.command.label`, `bus::CommandLabel`, its value a `bus::CommandText`):
+  menu items, toolbar buttons, the menu bar's end and the layout controls
+  show the title, and the tooltips the tooltip (with the key binding where
+  they give it), asked each time they are drawn. `AppHandle::command_text`
+  reads the answer and `AppHandle::command_tooltip` the tooltip shown.
+  Without an answer, the declared title and description are shown, as before.
+- egui-pop, egui-pop-api, egui-pop-i18n: The command palette shows quick picks: `Palette::pick_in` opens it on a
+  `QuickPick`, a list of choices filtered by the same fuzzy match, each
+  running a command with its arguments. "Open panel…"
+  (`workbench.panel.pick`, `Ctrl+Shift+O`) is the first: every declared
+  panel, the one chosen opened where it was (`workbench.panel.open`,
+  `place: last`), in English and French.
+- egui-pop, egui-pop-api: A place can show a picture in its icon's place: `PlaceItem::image(source)`
+  takes an egui image source (a texture the application loaded, or a
+  `file://`, `bytes://` or `https://` URI read by egui's image loaders), as a
+  detected camera shows its photo in an import window's sources. The picture
+  fills the icon's square, cropped to its middle and rounded as the theme
+  rounds widgets, faded on a dimmed item; the item's registry icon is drawn
+  while it loads or if it fails, and the item is still said by its name. The
+  item's new `image` field holds a `PlaceImage`.
+- egui-pop, egui-pop-api: A private command run through the bridge (`commands.run`) no longer
+  leaves its arguments in clear for an agent whose grant withholds private
+  data: the call's `debug.call` step events (`debug.call`,
+  `debug.call.vetoed`) and a `debug.call.refused` are now marked
+  `"private": true`, as the command's own `command.dispatched` and
+  `command.done` are, and the `steps` collector's trace of the call is
+  marked too (the new `StepTrace::private`), so `host::redact_private`
+  redacts its arguments, result and error. Any step asked with
+  `"private": true` in its arguments (`steps::PRIVATE`, `steps::is_private`)
+  is marked the same way.
+- egui-pop, egui-pop-api: `AppHandle::raise_viewport(viewport, owner)` asks the window a viewport
+  draws (the main window, a detached panel's, an application window's) to
+  the front through the bus: `pop.window.activate` with the reason
+  `command`, so the registry's active window follows. It says whether a
+  window of the registry draws that viewport.
+- egui-pop, egui-pop-views: An application chip of `SearchField` says the part of the search text it
+  stands for (`AppChip::term`): with `whole_text(true)`, the filter's text is
+  the chips' terms, then the text typed, so the `library.filter` step, its
+  hooks and the filter the registry publishes see the whole search, not only
+  what is typed. A filter set whole (the `library.filter` command, a hook's
+  redirect or veto) is typed whole and reported as `SearchEvent::FilterSet`:
+  the application drops its chips.
+- egui-pop, egui-pop-views: `SearchField` takes two application hooks, meant with `whole_text(true)`:
+  `suggestions` shows the application's suggestions (label, kind, the text
+  once taken) in a list under the field (Up and Down move, Enter takes,
+  Escape closes the list, then clears the text, then leaves the field), and
+  `chips` draws the application's own chips in the field, each removable
+  (its button, Backspace twice or Ctrl+Backspace in the empty field). What
+  they did is read with `SearchState::take_events`. The field's own parsing
+  and chips stay the default.
+- egui-pop, egui-pop-views: `SearchField::whole_text(true)` leaves the text typed to the application:
+  it is not split into the field's criteria, Enter makes no chip of it, and
+  the filter's `text` is the text as typed, for an application reading it
+  with its own grammar. The field's own parsing stays the default.
+- egui-pop-api, egui-pop-core: Two widgets an application no longer has to fake. `widgets::Segmented` is a
+  segmented control: a row of exclusive options (`SegmentOption`, a label and an
+  optional registry icon), one selected, drawn by the kit's `toggle-chip`
+  component. It is a radio group for assistive technology, one Tab stop whose
+  Left and Right select the option before or after and Home and End the ends,
+  disabled options passed over. A row too narrow folds its last options into a
+  "More choices" menu, the selected one staying in the row, or wraps or scrolls
+  (`SegmentOverflow`). `PlaceSection::untitled(id, name)` is a places section
+  without a heading or a fold band, its rows shown directly, still one group
+  named `name` for screen readers.
+- egui-pop, egui-pop-api, egui-pop-i18n: Zen mode shows the panel that matters alone, full size, wherever it is:
+  `workbench.zen` takes a `panel`, which the panel menu's new "Zen this
+  panel" passes; without one it picks the focused view panel, then the
+  application's choice (`pop.zen.panel` on the bus), then the centre's
+  active tab. A detached window's panel is zenned in its window. Zen mode
+  only changes what is drawn, so leaving it shows the layout as it was.
+  `AppHandle::set_zen_panel`, `zen_panel` and `zen_target` drive it; in
+  English and French.
+
+### Fixes
+
+- egui-pop, egui-pop-api: A checkable menu row (a toggle) is read by assistive technology with the
+  title it shows: the application's live title (`pop.command.label`) when it
+  gives one, instead of the declared title.
+- egui-pop, egui-pop-api, egui-pop-core, egui-pop-test, egui-pop-views: Screen readers read more of egui-pop (found by Orca walking the gallery):
+  each window is named after its title, so the focus landing on the window
+  no longer says a bare "frame"; a tree view says it is a tree, a list a list
+  box and a data table a table (with its rows and columns), not an unknown
+  node; a table's column resize handles are splitters; and the arrows in a
+  tree, a list, a table and the command palette now read the row they move to.
+
+  `egui_pop_test::walk::focused` names the widget egui's focus is on, as
+  before, now that a tree, a list or a table names its cursor row as its
+  active descendant (which AccessKit reports as focused).
+- egui-pop, egui-pop-views: `SearchField` with suggestions keeps the keyboard through its Escape
+  sequence in an application's window: the focus plugin made the field let
+  go on the first Escape, so the list closed but the next Escapes (clear the
+  text, leave the field) never reached it. While Escape has a step to do,
+  the field now lets it through the focus plugin and claims it from the key
+  dispatcher.
+
 ## 0.21.1 (2026-11-24)
 
 Published: egui-pop-core 0.18.1, egui-pop-api 0.19.1, egui-pop-viewport 0.18.1, egui-pop-i18n 0.19.1, egui-pop-agent 0.14.1, egui-pop 0.21.1.
