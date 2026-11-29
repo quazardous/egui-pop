@@ -327,7 +327,7 @@ Egui's built-ins in egui-pop's style, and restyled by a kit in a scope, values, 
   </tr>
 </table>
 
-The places panel, as an import window's sources column (and a focused, chosen item, its fill under the focus outline):
+The places panel, as an import window's sources column (and a focused, chosen item, its fill under the focus outline; a place showing a camera's photo in its icon's place):
 
 <table>
   <tr>
@@ -338,6 +338,7 @@ The places panel, as an import window's sources column (and a focused, chosen it
   </tr>
   <tr>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/places-focused-chosen-pop-light.png"><img src="../crates/egui-pop-gallery/tests/snapshots/places-focused-chosen-pop-light.png" width="200" alt="places-focused-chosen-pop-light"></a><br>places-focused-chosen-pop-light</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/places-camera-photo.png"><img src="../crates/egui-pop-gallery/tests/snapshots/places-camera-photo.png" width="200" alt="places-camera-photo"></a><br>places-camera-photo</td>
   </tr>
 </table>
 
