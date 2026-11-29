@@ -503,7 +503,9 @@ The bridge has one caller identity: every command it runs is
   people, absolute file paths) is refused to an agent whose grant
   withholds private data; a read only partly private leaves those fields
   out when `grants::reads_private(app, origin)` is `false`. Every preset
-  reads it until the user turns it off on the Agents page
+  reads it until the user turns it off on the Agents page. An application
+  with its own switch lifts it for every agent through a host hook,
+  `AgentGrantsExt::agent_private_allowed`, read at each request
   ([The agent socket](agent-socket.md#private-data)).
 - **The user's say.** Settings › Developer › Agents lists the paired
   agents (connected now, last seen), sets each one's access and the

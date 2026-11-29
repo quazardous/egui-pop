@@ -1964,6 +1964,110 @@ fn a_private_commands_args_result_and_error_are_redacted_for_an_agent_without_pr
     assert_eq!(spec["private"], true);
 }
 
+#[test]
+fn the_hosts_private_allowed_hook_lifts_the_refusal_and_the_redaction_at_once() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use egui_pop_api::model::commands::Origin;
+    let dir = private_dir("private-allowed");
+    let path = dir.join("app.sock");
+    // The application's switch, off at start, read by the hook at each
+    // request.
+    let allowed = Rc::new(Cell::new(false));
+    let switch = allowed.clone();
+    let mut h = app(
+        App::builder()
+            .debug_bridge(egui_pop_api::core::debug::BridgeMode::On)
+            .agent_private_allowed(move |_| switch.get()),
+        &path,
+    );
+    let app_handle = h.state().handle().clone();
+    let unpaired = Origin::Agent("agent-socket".into());
+    let locate = |h: &mut Harness<'static, App>| {
+        h.state_mut()
+            .run(&LOCATE, json!({ "path": SECRET }), unpaired.clone())
+            .now()
+            .unwrap()
+    };
+    // The unpaired default withholds private data: the hook is off, so
+    // today's behaviour holds.
+    assert_eq!(
+        egui_pop_agent::grants::grants(&app_handle).unpaired,
+        Grant::read_only().private(false)
+    );
+    assert!(!egui_pop_agent::grants::private_allowed(&app_handle));
+    assert!(
+        locate(&mut h)
+            .unwrap_err()
+            .contains("does not read private data: `test.locate`")
+    );
+    h.state_mut()
+        .run(&LOCATE, json!({ "path": SECRET }), Origin::User)
+        .now()
+        .unwrap()
+        .unwrap();
+    // A failure too, which `read_private_runs` waits for.
+    assert!(
+        h.state_mut()
+            .run(
+                &LOCATE,
+                json!({ "path": SECRET, "fail": true }),
+                Origin::User
+            )
+            .now()
+            .unwrap()
+            .is_err()
+    );
+    h.step();
+    let (journal, ..) = read_private_runs(&path, &mut h);
+    assert!(!journal.to_string().contains(SECRET), "{journal}");
+
+    // The application turns its switch on: the withheld agent runs the
+    // private command, and reads the journal and the run history in
+    // clear, its grant untouched.
+    allowed.set(true);
+    assert!(egui_pop_agent::grants::private_allowed(&app_handle));
+    assert!(egui_pop_agent::grants::reads_private(
+        &app_handle,
+        &unpaired
+    ));
+    assert_eq!(locate(&mut h), Ok(json!({ "found": SECRET })));
+    let p = path.clone();
+    let ran = with_client(&mut h, move || {
+        let mut c = Client::connect(&p);
+        c.result("call", run_call("test.locate", json!({ "path": SECRET })))
+    });
+    assert_eq!(ran["ok"], true, "{ran}");
+    h.step();
+    let (journal, since, commands, _) = read_private_runs(&path, &mut h);
+    for read in [&journal, &since, &commands] {
+        assert!(read.to_string().contains(SECRET), "{read}");
+        assert!(!read.to_string().contains("<private>"), "{read}");
+    }
+    assert!(
+        done_runs(&h, "test.locate")
+            .iter()
+            .any(|e| e.source == "agent:agent-socket" && e.data["result"]["found"] == SECRET)
+    );
+    assert_eq!(
+        egui_pop_agent::grants::grants(&app_handle).unpaired,
+        Grant::read_only().private(false)
+    );
+
+    // Off again: refused and redacted from the next request.
+    allowed.set(false);
+    assert!(locate(&mut h).is_err());
+    let (journal, ..) = read_private_runs(&path, &mut h);
+    assert!(!journal.to_string().contains(SECRET), "{journal}");
+
+    // Without a hook (cleared), the grant alone decides.
+    egui_pop_agent::grants::clear_private_allowed(&app_handle);
+    allowed.set(true);
+    assert!(!egui_pop_agent::grants::private_allowed(&app_handle));
+    assert!(locate(&mut h).is_err());
+}
+
 // `inspect`: egui's inspection protocol over the socket, held by the
 // bridge's mode, the `ui` and private grants and the input lock.
 
