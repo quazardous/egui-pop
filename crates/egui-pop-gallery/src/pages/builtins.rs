@@ -29,7 +29,7 @@ pub struct State {
     /// The kit's switches.
     pub wifi: bool,
     pub sync: bool,
-    /// The segmented controls' modes (an index in [`MODES`]).
+    /// The segmented controls' modes (an index in `MODES`).
     pub mode: usize,
     pub narrow_mode: usize,
 }
