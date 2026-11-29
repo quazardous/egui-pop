@@ -82,6 +82,7 @@ To add an entry, give the item a doc line
 | a toggle chip, a filter turned on or off | `ToggleChip`<br>`egui_pop::core::widgets::ToggleChip` | A small toggle showing a short text or a glyph, on while `selected`: its box is the kit's `toggle-chip` component (based on `selectable-row`), its text or glyph in the state's `text`. |
 | an on/off switch (a toggle with a track and a thumb) | `Switch`<br>`egui_pop::core::widgets::Switch` | An on/off switch: a track (the kit's `switch` component, `selected` while on) and a round thumb, at the track's start while off and at its end while on, in the state's `text`; its label after it, in the `text` of the same state off. |
 | one choice among a few (radio buttons) | `widgets::radio_value(..)`<br>`egui_pop::core::widgets::radio_value` | A radio button setting `current` to `alternative` when clicked: `ui.radio_value`, drawn through the kit. |
+| one mode among a few, as a segmented control or a tab strip | `Segmented`<br>`egui_pop::core::Segmented` | A segmented control: a row of exclusive options, one selected (a view's modes, a panel's tabs), as Mantine's `SegmentedControl`, Ant's `Segmented` or libadwaita's `AdwToggleGroup` have it. |
 
 ## Loading, empty and progress
 
@@ -144,6 +145,7 @@ To add an entry, give the item a doc line
 
 | Need | Use | What it is |
 |---|---|---|
+| a list of places without a heading | `PlaceSection::untitled(..)`<br>`egui_pop::api::files::places::PlaceSection::untitled` | A section without a heading: no title drawn and no fold arrow, its rows shown directly (a library's top rows, "All photos", above the titled sections). |
 | a long list, virtualised | `ListView`<br>`egui_pop::views::list::ListView` | The list widget. |
 | a row of a hand-built tree with its disclosure toggle (a folder tree in a side panel) | `TreeRow`<br>`egui_pop::core::fold::TreeRow` | A row of a hand-built tree: a branch's toggle, or a leaf's room for one, then the row the caller draws; `TreeRowResponse::body` shows the rows below a branch, indented, when it is open. |
 | a row picked from a short list | `SelectableRow`<br>`egui_pop::core::widgets::SelectableRow` | A row picked from a short list: its box is the kit's `selectable-row` component, `selected` for the chosen one (never `hover` then, so the choice stays visible under the pointer), its label in the state's `text`. |

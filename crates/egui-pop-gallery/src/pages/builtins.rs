@@ -1,11 +1,11 @@
 //! egui's own widgets, drawn with the theme and no per-widget code, and
 //! the ones egui-pop draws through the kit in their place (checkbox,
 //! radio, selectable rows, toggle chips, the combo box's arrow), and the
-//! switch egui lacks.
+//! switch and the segmented control egui lacks.
 
 use egui::Ui;
 use egui_pop::core::ui::UiPop as _;
-use egui_pop::core::widgets::{self, ToggleChip};
+use egui_pop::core::widgets::{self, SegmentOption, SegmentOverflow, Segmented, ToggleChip};
 
 use super::section;
 
@@ -29,6 +29,9 @@ pub struct State {
     /// The kit's switches.
     pub wifi: bool,
     pub sync: bool,
+    /// The segmented controls' modes (an index in [`MODES`]).
+    pub mode: usize,
+    pub narrow_mode: usize,
 }
 
 impl Default for State {
@@ -48,11 +51,29 @@ impl Default for State {
             word: false,
             wifi: true,
             sync: false,
+            mode: 1,
+            narrow_mode: 0,
         }
     }
 }
 
 const CHOICES: [&str; 3] = ["First", "Second", "Third"];
+
+/// The segmented controls' modes: a label and a registry icon.
+const MODES: [(&str, &str); 5] = [
+    ("Folders", "phosphor:folder"),
+    ("Albums", "phosphor:images"),
+    ("Keywords", "phosphor:tag"),
+    ("Dates", "phosphor:calendar"),
+    ("Places", "phosphor:map-pin"),
+];
+
+fn modes() -> impl Iterator<Item = SegmentOption<usize>> {
+    MODES
+        .iter()
+        .enumerate()
+        .map(|(i, (label, icon))| SegmentOption::new(i, *label).icon(*icon))
+}
 
 pub fn playground(ui: &mut Ui, state: &mut State) {
     widgets::checkbox(ui, &mut state.enabled, "Enabled");
@@ -172,4 +193,16 @@ fn widgets(ui: &mut Ui, state: &mut State) {
     let (warn, error) = (ui.visuals().warn_fg_color, ui.visuals().error_fg_color);
     ui.colored_label(warn, "Warning");
     ui.colored_label(error, "Error");
+
+    // Last, so the shots of the page above stay as they were.
+    section(ui, "Segmented control");
+    ui.add(Segmented::new("builtins.segmented", &mut state.mode, modes()).name("Browse by"));
+    // Too narrow for its five modes: the last fold into "More choices".
+    ui.allocate_ui(egui::vec2(220.0, ui.spacing().interact_size.y), |ui| {
+        ui.add(
+            Segmented::new("builtins.segmented-narrow", &mut state.narrow_mode, modes())
+                .name("Browse by, narrow")
+                .overflow(SegmentOverflow::Menu),
+        );
+    });
 }

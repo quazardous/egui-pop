@@ -24,7 +24,9 @@
 //!
 //! [`Splitter`] has no counterpart in egui, whose panels keep their
 //! resize lines to themselves and out of the keyboard's reach.
-//! [`SortHeader`], a column's header, has none either.
+//! [`SortHeader`], a column's header, has none either. Nor has
+//! [`Segmented`], a row of exclusive options (a view's modes, a tab strip),
+//! which replaces a row of `selectable_value` buttons.
 //!
 //! A combo box's own box stays egui's: it follows `button` through
 //! egui's `Visuals` (`theme::visuals_with`); only its arrow is the kit's.
@@ -37,6 +39,8 @@ use egui::{
 
 use crate::icon::Icon;
 use crate::kit::{Component, Glyph, Kit, KitCx, Part, State};
+
+pub use crate::segmented::{SegmentOption, SegmentOverflow, Segmented, segment_fit, segment_step};
 
 /// The colour of a part's label and mark: egui's override when the style
 /// sets one, else the state's `text`.

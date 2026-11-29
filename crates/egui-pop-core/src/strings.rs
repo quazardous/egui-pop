@@ -167,6 +167,9 @@ pub const RATING_VALUE: StrKey = StrKey::new("egui-pop-rating-value", "{ $stars 
 pub const RATING_SET: StrKey = StrKey::new("egui-pop-rating-set", "Set { $stars } of 5");
 /// The tooltip and name of the star of the current rating: a click clears it.
 pub const RATING_CLEAR: StrKey = StrKey::new("egui-pop-rating-clear", "Clear rating");
+/// A segmented control's button holding the options that do not fit.
+pub const SEGMENTED_MORE: StrKey =
+    StrKey::new("egui-pop-segmented-more", "More choices: { $control }");
 
 /// Every string egui-pop core shows, for catalogues and tests.
 pub const ALL: &[StrKey] = &[
@@ -231,6 +234,7 @@ pub const ALL: &[StrKey] = &[
     RATING_VALUE,
     RATING_SET,
     RATING_CLEAR,
+    SEGMENTED_MORE,
 ];
 
 /// A value placed in a `{ $name }` placeholder.

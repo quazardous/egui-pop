@@ -324,6 +324,7 @@ Egui's built-ins in egui-pop's style, and restyled by a kit in a scope, values, 
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/ramps-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/ramps-pop-dark.png" width="200" alt="ramps-pop-dark"></a><br>ramps-pop-dark</td>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/ramps-pop-light.png"><img src="../crates/egui-pop-gallery/tests/snapshots/ramps-pop-light.png" width="200" alt="ramps-pop-light"></a><br>ramps-pop-light</td>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/ramps-pop-high-contrast.png"><img src="../crates/egui-pop-gallery/tests/snapshots/ramps-pop-high-contrast.png" width="200" alt="ramps-pop-high-contrast"></a><br>ramps-pop-high-contrast</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/builtins-segmented.png"><img src="../crates/egui-pop-gallery/tests/snapshots/builtins-segmented.png" width="200" alt="builtins-segmented"></a><br>builtins-segmented</td>
   </tr>
 </table>
 

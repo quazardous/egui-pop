@@ -1640,6 +1640,8 @@ egui-pop-scrollable-content = Contenu défilant
 
 egui-pop-section-resize = Redimensionner { $section }
 
+egui-pop-segmented-more = Autres choix : { $control }
+
 egui-pop-fold-toggle = Afficher ou masquer { $item }
 
 egui-pop-dialog-resize = Redimensionner { $dialog }

@@ -121,6 +121,7 @@ pub mod scale;
 pub mod schema;
 mod scroll_keys;
 pub mod sections;
+mod segmented;
 pub mod slider;
 mod stay;
 pub mod strings;
