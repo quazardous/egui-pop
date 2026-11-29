@@ -39,7 +39,10 @@ cargo test --workspace
 
 The workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 Every build there treats warnings as errors (`RUSTFLAGS` and
-`RUSTDOCFLAGS` set to `-D warnings`), and every job but the semver
+`RUSTDOCFLAGS` set to `-D warnings`), as do the Windows and macOS builds
+(`platforms.yml`) and the web site's (`pages.yml`); a lint kept off at
+one place says why (`#[allow(lint, reason = "...")]`, which the
+workspace's `allow_attributes_without_reason` asks for), and every job but the semver
 checks uses the locked dependencies and the minimum supported Rust
 version. One check, `CI`, is required by the
 branch protection of `main`: it fails when any job below failed. A

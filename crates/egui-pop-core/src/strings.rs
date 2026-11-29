@@ -266,7 +266,6 @@ impl<'a> From<&'a String> for Arg<'a> {
 macro_rules! arg_from_number {
     ($($t:ty),*) => {$(
         impl From<$t> for Arg<'_> {
-            #[allow(clippy::cast_precision_loss, clippy::cast_lossless)]
             fn from(n: $t) -> Self {
                 Arg::Num(n as f64)
             }

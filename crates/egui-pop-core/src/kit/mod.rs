@@ -329,7 +329,7 @@ pub struct Part<'a> {
 }
 
 /// What a handler paints with.
-#[allow(missing_debug_implementations)] // egui's Painter has no Debug.
+#[allow(missing_debug_implementations, reason = "egui's Painter has no Debug")]
 pub struct KitCx<'a> {
     pub painter: &'a Painter,
     /// Physical pixels per point: strokes snap to whole pixels.

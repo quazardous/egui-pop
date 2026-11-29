@@ -665,7 +665,10 @@ type OnActionFn<'a, K> = Box<dyn FnMut(&K, &str) + 'a>;
 /// A row's context menu.
 enum ContextMenu<'a, K> {
     /// Declared, with its commands.
-    #[cfg_attr(not(feature = "api"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "api"),
+        allow(dead_code, reason = "only the api feature builds declared menus")
+    )]
     Declared(&'a AppHandle, MenuId),
     /// Drawn by the application.
     Ui(RowFn<'a, K>),
@@ -1849,7 +1852,10 @@ fn drop_into<K: Key>(
 /// Tracks the drop target under the pointer and marks it with the kit's
 /// `tree-drop-marker`, `disabled` and with a "not allowed" pointer when
 /// the source or the view refuses it.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn dragging<K: Key>(
     ui: &Ui,
     d: &mut Drag<K>,

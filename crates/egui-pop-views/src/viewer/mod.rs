@@ -97,7 +97,10 @@ use egui_pop_model::panels::{Area, PanelSpec};
 use egui_pop_model::values::{Change, Descriptor, Set, Value};
 use serde_json::{Value as Json, json};
 
-#[allow(deprecated)]
+#[allow(
+    deprecated,
+    reason = "DEFAULT_REFERRER stays re-exported, deprecated, until its removal"
+)]
 pub use embed::DEFAULT_REFERRER;
 pub use embed::{
     EmbedBackend, EmbedRequest, Embedded, MIN_PLAYER, PUMP, Placement, WEB_VIEW_LISTENER,

@@ -273,7 +273,13 @@ pub struct Video<'a> {
     poster: Option<SizedTexture>,
     size: Option<Vec2>,
     backend: Backend,
-    #[cfg_attr(not(feature = "api"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "api"),
+        allow(
+            dead_code,
+            reason = "only the api feature's steps read the application"
+        )
+    )]
     app: Option<&'a AppHandle>,
     surface: &'a str,
     take_focus: bool,

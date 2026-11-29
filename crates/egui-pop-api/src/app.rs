@@ -685,7 +685,10 @@ pub struct DormantKey {
 /// next frame.
 // A declaration carries a whole `CommandSpec`; requests are few and short
 // lived, so it is not boxed (boxing would change the public variant).
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a declaration carries a whole CommandSpec; requests are few and short lived, and boxing would change the public variant"
+)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Run {
@@ -8466,7 +8469,10 @@ mod make_tests {
 
     /// `make` may fail; it compiles with an error of any kind.
     #[cfg(all(feature = "eframe", not(target_arch = "wasm32")))]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "compiled, never called: it checks that `make` may fail with an error of any kind"
+    )]
     fn fallible_make(b: AppBuilder) -> eframe::Result {
         b.run_native_with("demo", eframe::NativeOptions::default(), |app, _| {
             if app.handle().panels().is_empty() {

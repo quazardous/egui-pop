@@ -1415,7 +1415,10 @@ type ImageRoute = ();
 /// Takes in what the sources sent, asks for what is missing, draws the
 /// tiles (proxy, then exact) of each side shown, evicts past the budget,
 /// and signals what moved.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn draw_tiles(
     ui: &Ui,
     painter: &egui::Painter,
@@ -2034,7 +2037,10 @@ fn update_cursor(
 /// the magnifying sampling (a second paint callback on the GPU path, the
 /// same egui textures on the CPU path), its grid, its marker and its
 /// readout.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn draw_loupe(
     ui: &Ui,
     painter: &egui::Painter,

@@ -1,7 +1,10 @@
 //! The minimal example runs headless:
 //! its panel, its command with its key, the toast, undo.
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "the test drives part of the example; its main is not called"
+)]
 #[path = "../examples/minimal.rs"]
 mod minimal;
 

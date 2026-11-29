@@ -535,7 +535,10 @@ fn word_at(chars: &[char], cols: &[u16], col: u16) -> Option<(u16, u16)> {
 
 /// Draws the background, the cells in view, the selection, the cursor
 /// and the link under the pointer.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn paint(
     ui: &Ui,
     state: &TerminalState,

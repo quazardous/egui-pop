@@ -1233,7 +1233,7 @@ macro_rules! kit {
                 &include_bytes!(concat!($dir, "/fonts/", $font))[..],
             ),)*)?],
             license: {
-                #[allow(unused_mut)]
+                #[allow(unused_mut, reason = "the macro assigns it only when a licence is given")]
                 let mut license: ::std::option::Option<&'static str> = None;
                 $(license = Some(include_str!(concat!($dir, "/", $license)));)?
                 license

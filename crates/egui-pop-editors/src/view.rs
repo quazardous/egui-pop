@@ -412,7 +412,10 @@ fn text_area(
 }
 
 /// Draws the rows in view and the gutter, then handles the pointer.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn area(
     ui: &mut Ui,
     state: &EditorState,
@@ -722,7 +725,10 @@ fn area(
 }
 
 /// The pointer: place the cursor, select, open folds, set breakpoints.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn pointer(
     ui: &mut Ui,
     state: &EditorState,
@@ -1168,7 +1174,10 @@ fn cut_span(state: &EditorState) -> Span {
 }
 
 /// One key.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn key_press(
     ui: &mut Ui,
     state: &EditorState,

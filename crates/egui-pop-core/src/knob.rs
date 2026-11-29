@@ -560,7 +560,10 @@ fn pointer_angle(centre: Pos2, at: Pos2) -> f32 {
 
 /// A drag's effect in a frame, in `mode` (taken at the press, kept to
 /// the end); `scale` (the modifiers') scales the motion.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn turn(
     ui: &Ui,
     response: &Response,

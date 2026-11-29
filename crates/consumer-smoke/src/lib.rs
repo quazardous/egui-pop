@@ -4,8 +4,10 @@
 //!
 //! Run with `cargo test -p consumer-smoke --doc`.
 
-// The pages' links are relative to the repository, not items.
-#![allow(rustdoc::broken_intra_doc_links)]
+#![allow(
+    rustdoc::broken_intra_doc_links,
+    reason = "the pages' links are relative to the repository, not items"
+)]
 #![doc = include_str!("../../../README.md")]
 
 #[doc = include_str!("../../../docs/getting-started.md")]

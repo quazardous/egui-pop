@@ -222,7 +222,10 @@ fn crossing_groups_are_ignored() {
         // Reaches past the elements.
         Group::new(4, 4..9),
         // Reversed.
-        #[allow(clippy::reversed_empty_ranges)]
+        #[allow(
+            clippy::reversed_empty_ranges,
+            reason = "the test gives a reversed range on purpose"
+        )]
         Group {
             key: 5,
             range: 4..3,

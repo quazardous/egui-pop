@@ -167,7 +167,10 @@ pub(crate) fn reveal(row: usize, row_h: f32, offset: f32, height: f32) -> f32 {
 /// The keys of a focused flat view (a list, a table): the selections
 /// they propose, the row to bring into view, and the cursor's key when
 /// Enter activates it.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 pub(crate) fn flat<K: crate::select::Key>(
     ui: &Ui,
     selection: &crate::select::Selection<K>,

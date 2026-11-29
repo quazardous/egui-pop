@@ -25,7 +25,10 @@ pub fn components() -> Vec<Mountable> {
 /// The components of the component crates (not `egui-pop-api`'s, which
 /// the application knows already).
 fn crates() -> Vec<Mountable> {
-    #[allow(unused_mut)]
+    #[allow(
+        unused_mut,
+        reason = "without the component features nothing is added to it"
+    )]
     let mut out = Vec::new();
     #[cfg(feature = "viewport")]
     out.extend(egui_pop_viewport::mounts::components());
@@ -39,7 +42,10 @@ fn crates() -> Vec<Mountable> {
 /// Every host, in `docs/hosts.md`'s column order: `egui-pop-api`'s, the
 /// viewport's overlays before the gallery's story.
 pub fn hosts() -> Vec<HostOffer> {
-    #[allow(unused_mut)]
+    #[allow(
+        unused_mut,
+        reason = "without the component features nothing is added to it"
+    )]
     let mut out = egui_pop_api::mounts::hosts();
     #[cfg(feature = "viewport")]
     {

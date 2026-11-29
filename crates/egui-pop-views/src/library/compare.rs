@@ -824,7 +824,10 @@ mod carry {
     }
 
     /// The surface as a drop target, and the end of a pane carried out.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+    )]
     pub(super) fn surface<K: Key>(
         ui: &Ui,
         c: &Carry<K>,

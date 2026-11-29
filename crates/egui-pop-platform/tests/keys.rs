@@ -3,6 +3,8 @@
 
 #![cfg(feature = "keys")]
 
+// The waits of the Linux-only tests (the desktop's portal).
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
 use egui_pop_api::system_keys::{KeyStatus, SYSTEM_KEYS, Support};

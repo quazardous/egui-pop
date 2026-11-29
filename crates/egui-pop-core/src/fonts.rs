@@ -1852,7 +1852,10 @@ enum System {
     Db(&'static fontdb::Database),
     Given(SystemList),
     /// No system fonts: without `system-fonts`, and in unit tests.
-    #[cfg_attr(feature = "system-fonts", allow(dead_code))]
+    #[cfg_attr(
+        feature = "system-fonts",
+        allow(dead_code, reason = "with system-fonts, only unit tests build it")
+    )]
     None,
 }
 

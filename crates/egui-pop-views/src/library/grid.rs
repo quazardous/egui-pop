@@ -1610,7 +1610,10 @@ fn targets_of<K: Key>(selection: &Selection<K>, key: &K) -> Vec<K> {
 }
 
 /// The operations a culling key asks for.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn cull<K: Key>(
     action: CullAction,
     keymap: &CullKeymap,
@@ -1834,7 +1837,10 @@ fn cells_in(
 }
 
 /// A cell's overlays: its flag, labels, rating and badges.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 pub(super) fn overlay(
     cx: &KitCx<'_>,
     kit: &Kit,

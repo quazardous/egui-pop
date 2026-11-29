@@ -3,7 +3,10 @@
 //! bus-kernel's own tests have it: an application's journal for the
 //! host journal and conformance tests.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "a support module shared by test binaries, each using part of it"
+)]
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -1586,7 +1586,10 @@ fn pointer_header(ui: &mut Ui, app: &AppHandle, st: &mut State, filter: bool) {
 }
 
 /// A gesture's triggers, each with its removal.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn gesture_keys(
     ui: &mut Ui,
     app: &AppHandle,

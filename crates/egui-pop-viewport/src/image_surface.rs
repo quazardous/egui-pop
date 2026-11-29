@@ -761,7 +761,10 @@ pub(crate) fn frame(ctx: &Context, viewport: ViewportId) -> Option<(ImageSurface
 
 /// One viewport's image for its image surface, and the hole for it in
 /// the window.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only Linux's image surface (Wayland) reads it")
+)]
 pub(crate) struct ImagePaint {
     pub ctx: Context,
     pub surfaces: ImageSurfaces,

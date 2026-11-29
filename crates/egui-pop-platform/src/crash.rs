@@ -540,8 +540,10 @@ impl Plugin for CrashPlugin {
         )?;
         // This session runs: its marker says so until a clean exit.
         let report = Report::new(&self.app, &self.version);
-        // Without a place to write (the web, a read-only home), panics
-        // still reach the hook before it, and nothing is offered.
+        // Without a place to write (a read-only home), panics still reach
+        // the hook before it, and nothing is offered. The web has no file
+        // system: the marker is not tried there, and nothing is logged.
+        #[cfg(not(target_arch = "wasm32"))]
         if let Err(e) = std::fs::create_dir_all(&dir)
             .and_then(|()| write_json(&session_file(&dir, report.pid), &report))
         {

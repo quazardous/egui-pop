@@ -77,7 +77,10 @@ pub use contract::{
     CATEGORY, CONTRACT_VERSION, LOG_LEVELS, RENAME_WINDOW, RENAMED, Renamed, Required, Tier,
     contract,
 };
-#[allow(deprecated)]
+#[allow(
+    deprecated,
+    reason = "the draft items stay re-exported, deprecated, until their removal"
+)]
 pub use draft::{
     DRAFT_EXTENSION, DRAFT_HISTORY_CAP, DRAFT_VERSION, GeneratedVariant, ThemeDraft, TokenEdit,
 };

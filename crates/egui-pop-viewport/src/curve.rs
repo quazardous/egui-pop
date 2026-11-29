@@ -664,7 +664,10 @@ impl Map {
 const HIT: f32 = 8.0;
 
 /// The pointer: grab, drag, add, delete, reset.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn pointer(
     ui: &Ui,
     response: &Response,
@@ -908,7 +911,10 @@ fn access(ui: &Ui, id: Id, step: f32, mem: &mut Memory, ed: &mut Edit<'_, '_>) {
 
 /// The background, the grid, the histogram, the identity, the curve,
 /// the points and the pick.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
 fn paint(
     ui: &Ui,
     rect: Rect,

@@ -1,7 +1,7 @@
 //! The one place that touches raw Wayland pointers: joining winit's
 //! connection, naming winit's surface, and handing wgpu a handle to a
 //! surface of ours.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "the crate's one module of raw Wayland pointers")]
 
 use std::ffi::c_void;
 use std::fmt;
