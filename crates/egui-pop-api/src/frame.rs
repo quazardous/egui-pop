@@ -556,6 +556,9 @@ fn decorate(ctx: &Context, viewport: egui::ViewportId, own: bool) {
     if key.get(ctx) == Some(own) {
         return;
     }
+    // A web page has no window decorations: eframe's web runner does not
+    // handle the command and logs it.
+    #[cfg(not(target_arch = "wasm32"))]
     ctx.send_viewport_cmd_to(viewport, ViewportCommand::Decorations(!own));
     key.set(ctx, own);
     if !own {
@@ -819,7 +822,10 @@ pub fn record_native_window(cc: &eframe::CreationContext<'_>) {
         if let Ok(h) = cc.window_handle() {
             match h.as_raw() {
                 // `c_ulong`: 64 bits here, 32 on a 32-bit system.
-                #[allow(clippy::useless_conversion)]
+                #[allow(
+                    clippy::useless_conversion,
+                    reason = "`c_ulong` is 64 bits here, 32 on a 32-bit system, where the conversion is needed"
+                )]
                 RawWindowHandle::Xlib(w) => set_x11_window(&cc.egui_ctx, u64::from(w.window)),
                 RawWindowHandle::Xcb(w) => set_x11_window(&cc.egui_ctx, w.window.get().into()),
                 _ => {}
