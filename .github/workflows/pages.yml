@@ -23,6 +23,11 @@ concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: true
 
+# Warnings fail the API documentation and the gallery's build, as in CI.
+env:
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
 jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || vars.PAGES == 'on'

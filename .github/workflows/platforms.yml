@@ -21,6 +21,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Zero warnings on every platform: a warning only Windows or macOS
+  # compiles fails here, as CI's do on Linux. The build and the tests
+  # share the flags, so the tests reuse the build.
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
   RUST_TOOLCHAIN: "1.95"
   # No system file chooser in any test (`files::TEST_ENV`).
   EGUI_POP_TEST: "1"
