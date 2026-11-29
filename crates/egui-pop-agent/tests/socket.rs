@@ -47,6 +47,9 @@ const PHOTOS: CommandId = CommandId::from_static("test.photos");
 const LOCATE: CommandId = CommandId::from_static("test.locate");
 /// The private data `test.locate` is given.
 const SECRET: &str = "/home/someone/Pictures";
+/// A private command that writes, taking a path: it answers the path,
+/// or fails naming it when `fail` is set.
+const KEEP: CommandId = CommandId::from_static("test.keep");
 
 /// The schema `test.zoom` and `test.wipe` declare.
 fn factor_schema() -> Json {
@@ -113,6 +116,18 @@ impl Plugin for Writes {
                 match c.args.get("fail") {
                     Some(_) => Err(format!("no such folder: {}", path.as_str().unwrap_or(""))),
                     None => Ok(json!({ "found": path })),
+                }
+            },
+        )?;
+        ctx.command(
+            CommandSpec::new(KEEP, "Keep", "Test")
+                .description("Keeps the photos in a folder given by its path (a test's).")
+                .private(),
+            |c| {
+                let path = c.args["path"].clone();
+                match c.args.get("fail") {
+                    Some(_) => Err(format!("cannot write to {}", path.as_str().unwrap_or(""))),
+                    None => Ok(json!({ "kept": path })),
                 }
             },
         )?;
@@ -1962,6 +1977,102 @@ fn a_private_commands_args_result_and_error_are_redacted_for_an_agent_without_pr
         .find(|c| c["id"] == "test.locate")
         .unwrap();
     assert_eq!(spec["private"], true);
+}
+
+#[test]
+fn a_private_command_a_writer_runs_through_the_bridge_leaves_no_argument_for_a_reader_without_private_data()
+ {
+    use egui_pop_api::model::commands::Origin;
+    let dir = private_dir("bridge-redacted");
+    let path = dir.join("app.sock");
+    let mut h = app(
+        App::builder().debug_bridge(egui_pop_api::core::debug::BridgeMode::On),
+        &path,
+    );
+    let app_handle = h.state().handle().clone();
+    // A writer, paired (the editor preset: it reads private data), runs
+    // the private command through `commands.run`: once done, once
+    // failing.
+    let token = "egp_a-pre-issued-writer-token-for-the-test";
+    egui_pop_agent::pairing::pre_issue(&app_handle, "writer", token, None).unwrap();
+    let p = path.clone();
+    let (kept, failed) = with_client(&mut h, move || {
+        let mut c = Client::connect(&p);
+        c.result("hello", json!({ "name": "Writer", "token": token }));
+        let kept = c.result("call", run_call("test.keep", json!({ "path": SECRET })));
+        let failed = c.request(
+            "call",
+            run_call("test.keep", json!({ "path": SECRET, "fail": true })),
+        );
+        (kept, failed)
+    });
+    // Both are queued: the failure reaches the journal once it runs.
+    assert_eq!(kept["ok"], true, "{kept}");
+    assert_eq!(failed["result"]["ok"], true, "{failed}");
+    let start = Instant::now();
+    while done_runs(&h, "test.keep").is_empty() || events(&h, "command.failed").is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(10), "never ran");
+        h.step();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    h.step();
+    // In process the journal keeps the step's run whole, marked private.
+    let calls = events(&h, "debug.call");
+    let call = calls
+        .iter()
+        .find(|e| e.data["args"]["args"]["id"] == "test.keep")
+        .unwrap_or_else(|| panic!("the call's step in {calls:?}"));
+    assert_eq!(call.data["private"], true, "{:?}", call.data);
+    assert_eq!(call.data["args"]["args"]["args"]["path"], SECRET);
+
+    // A reader whose grant withholds private data (the unpaired
+    // default) finds the path nowhere: no event of any kind (the
+    // `debug.call` step's included), no run history, no step trace.
+    assert!(!egui_pop_agent::grants::reads_private(
+        &app_handle,
+        &Origin::Agent("agent-socket".into())
+    ));
+    let p = path.clone();
+    let reads = with_client(&mut h, move || {
+        let mut c = Client::connect(&p);
+        vec![
+            c.result("snapshot", json!({ "collector": "journal" })),
+            c.result(
+                "call",
+                json!({ "collector": "journal", "action": "since", "args": { "seq": 0 } }),
+            ),
+            c.result("snapshot", json!({ "collector": "commands" })),
+            c.result("snapshot", json!({ "collector": "steps" })),
+            c.result(
+                "wait",
+                json!({ "event": "debug.call", "since": 0, "deadline_ms": 10_000 }),
+            ),
+            c.result(
+                "wait",
+                json!({ "event": "command.failed", "since": 0, "deadline_ms": 10_000 }),
+            ),
+        ]
+    });
+    for read in &reads {
+        assert!(!read.to_string().contains(SECRET), "{read}");
+    }
+    // The step's events say what ran, marked private, with their data
+    // redacted as the command's own are.
+    let since = reads[1]["data"].as_array().unwrap();
+    let steps: Vec<&Json> = since.iter().filter(|e| e["name"] == "debug.call").collect();
+    assert!(!steps.is_empty(), "{since:?}");
+    for step in &steps {
+        assert_eq!(step["data"]["private"], true, "{step}");
+        assert_eq!(step["data"]["args"], "<private>", "{step}");
+    }
+    let runs = reads[3]["runs"].as_array().unwrap();
+    let traced: Vec<&Json> = runs.iter().filter(|r| r["step"] == "debug.call").collect();
+    assert!(!traced.is_empty(), "{runs:?}");
+    for run in &traced {
+        assert_eq!(run["private"], true, "{run}");
+        assert_eq!(run["asked"], "<private>", "{run}");
+        assert_eq!(run["args"], "<private>", "{run}");
+    }
 }
 
 #[test]

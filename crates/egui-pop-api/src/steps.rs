@@ -194,6 +194,24 @@ pub struct StepTrace {
     pub result: Option<Result<Json, String>>,
     /// Whether nobody declared the step.
     pub undeclared: bool,
+    /// Whether its arguments carry private data (asked with
+    /// `"private": true`, [`PRIVATE`]): readers that do not read private
+    /// data get its arguments and result redacted
+    /// (`host::redact_private`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
+}
+
+/// The key a step's arguments carry, `true`, when they hold private data
+/// (a private command's arguments, say): the step's events and trace are
+/// then marked private, and readers that do not read private data get
+/// their arguments, result and error redacted (`host::redact_private`).
+/// A redirection cannot take the mark off.
+pub const PRIVATE: &str = "private";
+
+/// Whether a step's arguments carry the [`PRIVATE`] mark.
+pub fn is_private(args: &Json) -> bool {
+    args.get(PRIVATE) == Some(&Json::Bool(true))
 }
 
 /// How many runs the trace keeps.
@@ -219,6 +237,15 @@ pub(crate) fn run(
         after: Vec::new(),
         result: None,
         undeclared: !declared,
+        private: is_private(&args),
+    };
+    // The step's events carry the mark its trace does.
+    let private = trace.private;
+    let mark = |mut data: Json| {
+        if private {
+            data[PRIVATE] = Json::Bool(true);
+        }
+        data
     };
     let mut args = args;
     for (owner, f) in &hooks {
@@ -236,7 +263,7 @@ pub(crate) fn run(
                         "egui_pop",
                         None,
                         &format!("{step}.vetoed"),
-                        json!({ "args": args, "by": owner, "reason": reason }),
+                        mark(json!({ "args": args, "by": owner, "reason": reason })),
                     );
                     return (
                         Outcome::Vetoed {
@@ -269,10 +296,10 @@ pub(crate) fn run(
             trace.after.push(owner.clone());
         }
     }
-    let data = match &result {
+    let data = mark(match &result {
         Ok(v) => json!({ "args": args, "result": v }),
         Err(e) => json!({ "args": args, "error": e }),
-    };
+    });
     // Quiet, a run is published only when it fails.
     if !quiet || result.is_err() {
         app.publish("egui_pop", None, step.as_str(), data);

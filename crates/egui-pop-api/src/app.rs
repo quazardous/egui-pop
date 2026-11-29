@@ -1331,23 +1331,31 @@ impl AppHandle {
             );
         }
         let source = source_of(&origin);
+        // A private command's arguments are private data: its call's
+        // events and trace are marked so, as the command's own are, and
+        // readers that do not read private data get them redacted
+        // (`host::redact_private`).
+        let private = self.call_is_private(collector, action, args);
         if let Some(reason) = refusal {
             let feedback =
                 self.0
                     .bridge
                     .borrow_mut()
                     .call_as(&self.egui(), collector, action, args, &origin);
-            self.publish(
-                &source,
-                None,
-                "debug.call.refused",
-                json!({ "collector": collector, "action": action, "args": args, "reason": reason }),
-            );
+            let mut refused =
+                json!({ "collector": collector, "action": action, "args": args, "reason": reason });
+            if private {
+                refused[crate::steps::PRIVATE] = Json::Bool(true);
+            }
+            self.publish(&source, None, "debug.call.refused", refused);
             return feedback;
         }
         let mut ran: Option<Feedback> = None;
-        let asked =
+        let mut asked =
             json!({ "collector": collector, "action": action, "args": args, "origin": source });
+        if private {
+            asked[crate::steps::PRIVATE] = Json::Bool(true);
+        }
         // A call that only reads is not published nor traced when it runs
         // (an agent polling would fill both); its veto and its failure
         // are.
@@ -1402,6 +1410,19 @@ impl AppHandle {
         };
         self.0.bridge.borrow_mut().record(feedback.clone());
         feedback
+    }
+
+    /// Whether a bridge call carries a private command's arguments:
+    /// `commands.run` of a command declared private, or of one no longer
+    /// declared (as the `commands` collector's history counts it).
+    fn call_is_private(&self, collector: &str, action: &str, args: &Json) -> bool {
+        if (collector, action) != ("commands", "run") {
+            return false;
+        }
+        args.get("id")
+            .and_then(Json::as_str)
+            .and_then(|id| CommandId::new(id).ok())
+            .is_none_or(|id| self.command(&id).is_none_or(|s| s.private))
     }
 
     /// The feedback blocks of the last bridge calls.
