@@ -255,3 +255,74 @@ fn the_jobs_centre_is_a_declared_panel_with_its_plugin_as_owner() {
     assert!(plugins.contains(&"egui_pop.jobs"), "{plugins:?}");
     assert!(!plugins.contains(&"host.grid"));
 }
+
+#[test]
+fn a_job_badge_is_a_symbol_named_by_its_tooltip() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{By, Queryable as _};
+    let ctx = egui::Context::default();
+    let mut app = App::builder()
+        .plugin(JobsPlugin::default())
+        .build(&ctx)
+        .unwrap();
+    let h = app.handle().clone();
+    h.publish_job(
+        "host",
+        JobEventKind::Started,
+        json!({ "id": "remote", "title": "Backup", "badge": { "icon": "warning", "tone": "muted", "tip": "On the NAS" } }),
+    );
+    h.publish_job(
+        "host",
+        JobEventKind::Started,
+        json!({ "id": "odd", "title": "Scan", "badge": { "icon": "test-jobs:no-such-icon", "tip": "Somewhere else" } }),
+    );
+    h.publish_job(
+        "host",
+        JobEventKind::Started,
+        json!({ "id": "plain", "title": "Export" }),
+    );
+    app.logic(&ctx);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(600.0, 200.0))
+        .build_ui_state(
+            |ui, app: &mut App| {
+                let handle = app.handle().clone();
+                let jobs = handle.service(&JOBS).unwrap();
+                for job in jobs.roots() {
+                    egui_pop_api::jobs_centre::job_row(ui, &handle, &jobs, &job, 0);
+                }
+            },
+            app,
+        );
+    harness
+        .ctx
+        .all_styles_mut(|s| s.interaction.tooltip_delay = 0.0);
+    harness.run();
+    let badge = || By::new().role(Role::Image).label("On the NAS");
+    harness.get(badge());
+    harness.get(By::new().role(Role::Image).label("Somewhere else"));
+    // Only the badged jobs carry one.
+    assert_eq!(
+        harness
+            .query_all(By::new().role(Role::Image).label("Export"))
+            .count(),
+        0
+    );
+    // Hovered, it shows its tooltip.
+    harness.get(badge()).hover();
+    for _ in 0..4 {
+        harness.run();
+    }
+    assert_eq!(
+        harness.get_all_by_label("On the NAS").count(),
+        2,
+        "the tooltip shows"
+    );
+    // An unknown icon draws the placeholder and is reported, still named.
+    let unknown = egui_pop_core::icon::registry::unknown();
+    let u = unknown
+        .iter()
+        .find(|u| u.name == "test-jobs:no-such-icon")
+        .expect("the unknown icon is reported");
+    assert_eq!(u.surfaces, vec!["jobs centre badge".to_string()]);
+}
