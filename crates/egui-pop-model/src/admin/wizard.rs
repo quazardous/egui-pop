@@ -169,8 +169,7 @@ impl Wizard {
                 ..Meta::new(id, title)
             },
             scope: self.meta.id.clone(),
-            parent: None,
-            groups: Vec::new(),
+            ..Section::default()
         };
         build(&mut SectionBuilder {
             section: &mut section,

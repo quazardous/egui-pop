@@ -33,7 +33,7 @@ pub mod wizard;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
-use crate::diagnostics::Diagnostics;
+use crate::diagnostics::{Diagnostic, Diagnostics, Level};
 use crate::when::{When, WhenContext};
 pub use layers::ValueScope;
 pub use wizard::{Check, Finish, Flow, Step, Wizard};
@@ -95,6 +95,14 @@ pub struct Section {
     /// A section it sits under (one level, no deeper).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// Placed right after this section of its scope (`scope/section`, or
+    /// the section's id alone), whichever manifest declares it; resolved
+    /// once every manifest is merged. Wins over `before`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// Placed right before this section of its scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
     #[serde(default)]
     pub groups: Vec<Group>,
 }
@@ -1494,6 +1502,28 @@ impl SectionBuilder<'_> {
         self.section.parent = Some(parent.into());
         self
     }
+
+    /// Places the section right after another of its scope
+    /// (`scope/section`, or a section id of the same scope), from any
+    /// manifest ([`Tree::merge`]).
+    pub fn after(&mut self, anchor: &str) -> &mut Self {
+        self.section.after = Some(anchor.into());
+        self
+    }
+
+    /// Places the section right before another of its scope.
+    pub fn before(&mut self, anchor: &str) -> &mut Self {
+        self.section.before = Some(anchor.into());
+        self
+    }
+
+    /// An explicit order: a weight sorted before the registration order,
+    /// across manifests (0, the default, leaves the section where its
+    /// manifest declares it). Prefer [`after`](Self::after).
+    pub fn order(&mut self, order: i32) -> &mut Self {
+        self.section.meta.order = order;
+        self
+    }
 }
 
 impl Manifest {
@@ -1552,14 +1582,11 @@ impl Manifest {
         build: impl FnOnce(&mut SectionBuilder<'_>),
     ) -> Manifest {
         let (scope, id) = path.split_once('/').unwrap_or(("general", path));
+        // No order: the registration order places it ([`Tree::merge`]).
         let mut section = Section {
-            meta: Meta {
-                order: self.sections.len() as i32,
-                ..Meta::new(id, title)
-            },
+            meta: Meta::new(id, title),
             scope: scope.into(),
-            parent: None,
-            groups: Vec::new(),
+            ..Section::default()
         };
         build(&mut SectionBuilder {
             section: &mut section,
@@ -1748,6 +1775,17 @@ pub struct Tree {
     /// The settings marked quick, each once, in their manifests' order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub quick: Vec<String>,
+    /// Where each section was declared, by path: its manifest's rank
+    /// among those merged, its position among that manifest's sections
+    /// of its scope, and its position in the manifest.
+    #[serde(skip)]
+    origins: Vec<(String, usize, usize, usize)>,
+    /// How many manifests were merged.
+    #[serde(skip)]
+    merged: usize,
+    /// What the last placement of the sections found ambiguous.
+    #[serde(skip)]
+    order_notes: Vec<Diagnostic>,
 }
 
 /// Where a deep link leads: `scope/section/key` (any tail may be left
@@ -1763,17 +1801,26 @@ pub struct Place {
 impl Tree {
     /// Merges a manifest: its scopes after the ones there, its sections
     /// appended (a section at a path already there adds its groups to
-    /// it).
+    /// it), then every section placed again (docs/design/admin-forms.md,
+    /// "Ordering").
     pub fn merge(&mut self, m: Manifest) {
+        let rank = self.merged;
+        self.merged += 1;
         for s in m.scopes {
             if !self.scopes.iter().any(|x| x.meta.id == s.meta.id) {
                 self.scopes.push(s);
             }
         }
-        for s in m.sections {
+        let mut scopes_seen: Vec<String> = Vec::new();
+        for (position, s) in m.sections.into_iter().enumerate() {
+            let in_scope = scopes_seen.iter().filter(|x| **x == s.scope).count();
+            scopes_seen.push(s.scope.clone());
             match self.sections.iter_mut().find(|x| x.path() == s.path()) {
                 Some(x) => x.groups.extend(s.groups),
-                None => self.sections.push(s),
+                None => {
+                    self.origins.push((s.path(), rank, in_scope, position));
+                    self.sections.push(s);
+                }
             }
         }
         for w in m.wizards {
@@ -1787,7 +1834,146 @@ impl Tree {
             }
         }
         self.scopes.sort_by_key(|s| s.meta.order);
-        self.sections.sort_by_key(|s| s.meta.order);
+        self.place();
+    }
+
+    /// What the placement of the sections found ambiguous, as of the
+    /// last merge: `admin-order-tie` (two manifests give one scope's
+    /// sections the same explicit `order`) and `admin-unknown-anchor`
+    /// (an `after` or `before` naming no section of the scope, or a
+    /// cycle). Read them once every manifest is merged: an anchor to a
+    /// later manifest's section is unknown until then.
+    pub fn order_diagnostics(&self) -> &[Diagnostic] {
+        &self.order_notes
+    }
+
+    /// Places the sections (docs/design/admin-forms.md, "Ordering"):
+    ///
+    /// 1. those without an anchor by (rank, manifest rank, position in
+    ///    the manifest), the rank being the explicit `order`, or when it
+    ///    is 0 (the default) the section's position among its manifest's
+    ///    sections of the same scope: inserting a section in one scope of
+    ///    a manifest never moves the sections of another scope, nor
+    ///    another manifest's;
+    /// 2. then each anchored one right after (or before) its anchor, in
+    ///    that same order, so two anchored after one section keep their
+    ///    declared order;
+    /// 3. an anchor that names no section of the scope (or a cycle)
+    ///    leaves its section at the end of its scope, with a diagnostic.
+    fn place(&mut self) {
+        let origin = |origins: &[(String, usize, usize, usize)], path: &str| {
+            origins
+                .iter()
+                .find(|(p, ..)| p == path)
+                .map_or((usize::MAX, usize::MAX, usize::MAX), |&(_, r, l, p)| {
+                    (r, l, p)
+                })
+        };
+        let mut all = std::mem::take(&mut self.sections);
+        all.sort_by_key(|s| {
+            let (rank, in_scope, position) = origin(&self.origins, &s.path());
+            let weight = if s.meta.order == 0 {
+                i64::try_from(in_scope).unwrap_or(i64::MAX)
+            } else {
+                i64::from(s.meta.order)
+            };
+            (weight, rank, position)
+        });
+        let mut notes = Vec::new();
+        let (anchored, mut placed): (Vec<Section>, Vec<Section>) = all
+            .into_iter()
+            .partition(|s| s.after.is_some() || s.before.is_some());
+        // A tie is resolved (registration order), but not silently: two
+        // manifests asking for one place.
+        for (i, a) in placed.iter().enumerate() {
+            if a.meta.order == 0 {
+                continue;
+            }
+            let (ra, ..) = origin(&self.origins, &a.path());
+            if let Some(b) = placed[i + 1..].iter().find(|b| {
+                b.scope == a.scope
+                    && b.meta.order == a.meta.order
+                    && origin(&self.origins, &b.path()).0 != ra
+            }) {
+                notes.push(Diagnostic {
+                    level: Level::Warning,
+                    code: "admin-order-tie",
+                    owner: None,
+                    subject: b.path(),
+                    message: format!(
+                        "`{}` and `{}` both have order {}: placed in registration order; \
+                         anchor one with `after` or `before`",
+                        a.path(),
+                        b.path(),
+                        a.meta.order
+                    ),
+                });
+            }
+        }
+        let target = |s: &Section| -> (String, bool) {
+            let (anchor, after) = match (&s.after, &s.before) {
+                (Some(a), _) => (a, true),
+                (None, Some(b)) => (b, false),
+                (None, None) => unreachable!("only anchored sections"),
+            };
+            let path = if anchor.contains('/') {
+                anchor.clone()
+            } else {
+                format!("{}/{anchor}", s.scope)
+            };
+            (path, after)
+        };
+        let mut pending = anchored;
+        loop {
+            let before = pending.len();
+            let mut left = Vec::new();
+            for s in pending {
+                let (path, after) = target(&s);
+                let found = placed
+                    .iter()
+                    .position(|x| x.path() == path && x.scope == s.scope);
+                match found {
+                    Some(mut i) => {
+                        if after {
+                            i += 1;
+                            // After the ones already anchored after it.
+                            while placed.get(i).is_some_and(|x| {
+                                x.after.as_ref().is_some_and(|_| target(x).0 == path)
+                            }) {
+                                i += 1;
+                            }
+                        }
+                        placed.insert(i, s);
+                    }
+                    None => left.push(s),
+                }
+            }
+            pending = left;
+            if pending.is_empty() || pending.len() == before {
+                break;
+            }
+        }
+        for s in pending {
+            let (path, _) = target(&s);
+            notes.push(Diagnostic {
+                level: Level::Warning,
+                code: "admin-unknown-anchor",
+                owner: None,
+                subject: s.path(),
+                message: format!(
+                    "anchored to `{path}`, which is no section of scope `{}` \
+                     (or anchors back to it): placed at the end of its scope",
+                    s.scope
+                ),
+            });
+            let end = placed
+                .iter()
+                .rposition(|x| x.scope == s.scope)
+                .map_or(placed.len(), |i| i + 1);
+            placed.insert(end, s);
+        }
+        self.sections = placed;
+        self.order_notes = notes;
     }
 
     /// Scopes with at least one section.
@@ -1977,6 +2163,218 @@ mod tests {
         assert_eq!(
             (p.section.as_deref(), p.key.as_deref()),
             (Some("disks"), Some("backup.disk"))
+        );
+    }
+
+    fn paths_of(t: &Tree, scope: &str) -> Vec<String> {
+        t.sections_of(scope).iter().map(|s| s.path()).collect()
+    }
+
+    fn page(m: Manifest, path: &str) -> Manifest {
+        m.section(path, path, |_| {})
+    }
+
+    #[test]
+    fn inserting_in_one_manifest_never_moves_another_s_sections() {
+        // The trap: each section's order was its index in its manifest,
+        // sorted across manifests, so an insert in one moved the other's.
+        let other = || {
+            page(
+                page(Manifest::new(FORMAT), "interface/language"),
+                "interface/units",
+            )
+        };
+        let before = |nodes: bool| {
+            let mut m = page(Manifest::new(FORMAT), "storage/volumes");
+            if nodes {
+                m = page(m, "storage/nodes");
+            }
+            page(m, "interface/workbench")
+        };
+        let mut t = Tree::default();
+        t.merge(before(false));
+        t.merge(other());
+        let was = paths_of(&t, "interface");
+        let mut t = Tree::default();
+        t.merge(before(true));
+        t.merge(other());
+        assert_eq!(paths_of(&t, "interface"), was);
+        assert_eq!(
+            was,
+            [
+                "interface/workbench",
+                "interface/language",
+                "interface/units"
+            ]
+        );
+        assert_eq!(
+            paths_of(&t, "storage"),
+            ["storage/volumes", "storage/nodes"]
+        );
+        assert!(t.order_diagnostics().is_empty());
+    }
+
+    #[test]
+    fn the_default_ranking_keeps_the_generated_pages_places() {
+        // The generated pages number theirs; a one-section manifest sits
+        // among them as it did when `order` was the index.
+        let mut t = Tree::default();
+        t.merge(super::generate::settings([
+            super::generate::Entry {
+                id: "appearance.theme",
+                section: "Appearance",
+            },
+            super::generate::Entry {
+                id: "general.a",
+                section: "Startup",
+            },
+            super::generate::Entry {
+                id: "general.b",
+                section: "Files",
+            },
+        ]));
+        t.merge(page(Manifest::new(FORMAT), "general/greeting"));
+        assert_eq!(
+            paths_of(&t, "general"),
+            ["general/greeting", "general/startup", "general/files"]
+        );
+    }
+
+    #[test]
+    fn an_anchor_places_a_section_among_another_manifest_s() {
+        let mut t = Tree::default();
+        t.merge(page(
+            page(
+                page(Manifest::new(FORMAT), "storage/volumes"),
+                "storage/cards",
+            ),
+            "storage/trash",
+        ));
+        t.merge(
+            Manifest::new(FORMAT)
+                .section("storage/nodes", "Nodes", |s| {
+                    s.after("storage/volumes");
+                })
+                .section("storage/peers", "Peers", |s| {
+                    s.after("volumes");
+                })
+                .section("storage/first", "First", |s| {
+                    s.before("storage/volumes");
+                }),
+        );
+        assert_eq!(
+            paths_of(&t, "storage"),
+            [
+                "storage/first",
+                "storage/volumes",
+                "storage/nodes",
+                "storage/peers",
+                "storage/cards",
+                "storage/trash"
+            ]
+        );
+        // An anchor to a section of a manifest merged later resolves
+        // once it is there.
+        let mut t = Tree::default();
+        t.merge(
+            Manifest::new(FORMAT).section("storage/nodes", "Nodes", |s| {
+                s.after("storage/volumes");
+            }),
+        );
+        t.merge(page(
+            page(Manifest::new(FORMAT), "storage/volumes"),
+            "storage/cards",
+        ));
+        assert_eq!(
+            paths_of(&t, "storage"),
+            ["storage/volumes", "storage/nodes", "storage/cards"]
+        );
+        assert!(t.order_diagnostics().is_empty());
+        // Anchors round-trip.
+        let m = Manifest::new(FORMAT).section("storage/nodes", "Nodes", |s| {
+            s.after("storage/volumes");
+        });
+        assert_eq!(Manifest::from_json(&m.to_json()).unwrap(), m);
+    }
+
+    #[test]
+    fn an_unknown_anchor_is_reported_and_falls_to_the_end_of_its_scope() {
+        let mut t = Tree::default();
+        t.merge(
+            Manifest::new(FORMAT)
+                .section("storage/lost", "Lost", |s| {
+                    s.after("storage/nowhere");
+                })
+                .section("storage/elsewhere", "Elsewhere", |s| {
+                    // Another scope's section is no anchor.
+                    s.after("interface/language");
+                }),
+        );
+        t.merge(page(
+            page(
+                page(Manifest::new(FORMAT), "storage/volumes"),
+                "interface/language",
+            ),
+            "storage/cards",
+        ));
+        assert_eq!(
+            paths_of(&t, "storage"),
+            [
+                "storage/volumes",
+                "storage/cards",
+                "storage/lost",
+                "storage/elsewhere"
+            ]
+        );
+        let codes: Vec<(&str, &str)> = t
+            .order_diagnostics()
+            .iter()
+            .map(|d| (d.code, d.subject.as_str()))
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                ("admin-unknown-anchor", "storage/lost"),
+                ("admin-unknown-anchor", "storage/elsewhere")
+            ]
+        );
+    }
+
+    #[test]
+    fn an_explicit_order_weighs_across_manifests_and_a_tie_is_reported() {
+        let mut t = Tree::default();
+        t.merge(
+            Manifest::new(FORMAT)
+                .section("general/about", "About", |_| {})
+                .section("general/advanced", "Advanced", |s| {
+                    s.order(2000);
+                }),
+        );
+        t.merge(page(Manifest::new(FORMAT), "general/language"));
+        assert_eq!(
+            paths_of(&t, "general"),
+            ["general/about", "general/language", "general/advanced"]
+        );
+        assert!(t.order_diagnostics().is_empty());
+        t.merge(Manifest::new(FORMAT).section("general/last", "Last", |s| {
+            s.order(2000);
+        }));
+        assert_eq!(
+            paths_of(&t, "general"),
+            [
+                "general/about",
+                "general/language",
+                "general/advanced",
+                "general/last"
+            ]
+        );
+        let d = t.order_diagnostics();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].code, "admin-order-tie");
+        assert!(
+            d[0].message.contains("general/advanced") && d[0].message.contains("general/last"),
+            "{}",
+            d[0].message
         );
     }
 
