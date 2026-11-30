@@ -8,6 +8,30 @@ egui minor. Each crate has its own version
 names the crate it changes, and a release lists the versions it
 publishes.
 
+## 0.23.0 (2026-11-30)
+
+Published: egui-pop-hooks 0.5.0, egui-pop-core 0.19.0, egui-pop-api 0.21.0, egui-pop-test 0.22.0, egui-pop-viewport 0.19.0, egui-pop-i18n 0.21.0, egui-pop-agent 0.16.0, egui-pop-editors 0.21.0, egui-pop-platform 0.21.0, egui-pop-views 0.22.0, egui-pop-imaging 0.21.0, egui-pop 0.23.0.
+
+### Breaking changes
+
+- egui-pop, egui-pop-agent, egui-pop-api, egui-pop-core, egui-pop-editors, egui-pop-hooks, egui-pop-i18n, egui-pop-imaging, egui-pop-platform, egui-pop-test, egui-pop-viewport, egui-pop-views: egui-pop moves to bus-contract 1 (from 0.5) with its capability crates
+  at 0.3, bus-kernel 0.4 and egui_stack 0.32.1. bus-contract 1.0 is the API
+  of 0.5 declared stable, so no code changes; but the crates re-export or
+  take the contract's types, so an application moves its own
+  `bus-contract` to `"1"` and `bus-contract-defer`, `-timings`, `-journal`
+  and `-crossing` to `"0.3"` together with egui-pop, or Cargo pulls two
+  contract versions whose traits do not match.
+
+  egui_stack 0.32.1 judges a drop onto an existing floating window by the
+  target window, so dropping a tab onto a detached window works again.
+
+### Fixes
+
+- egui-pop-api, egui-pop-platform: On the web, the console stays free of two warnings: the window frame no
+  longer sends eframe a `Decorations` command a web page cannot follow, and
+  crash reports no longer try to write their session marker where there is
+  no file system.
+
 ## 0.22.0 (2026-11-29)
 
 Published: egui-pop-model 0.14.1, egui-pop-core 0.18.2, egui-pop-api 0.20.0, egui-pop-test 0.21.0, egui-pop-i18n 0.20.0, egui-pop-agent 0.15.0, egui-pop-editors 0.20.0, egui-pop-platform 0.20.0, egui-pop-views 0.21.0, egui-pop-imaging 0.20.0, egui-pop 0.22.0.
