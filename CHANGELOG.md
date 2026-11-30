@@ -8,6 +8,14 @@ egui minor. Each crate has its own version
 names the crate it changes, and a release lists the versions it
 publishes.
 
+## 0.23.1 (2026-11-30)
+
+Published: egui-pop-api 0.21.1, egui-pop 0.23.1.
+
+### Fixes
+
+- egui-pop, egui-pop-api: Building with `host-loop` but without `create-native` no longer warns that `main_window_id` is never used: the function is compiled only with the runner that calls it.
+
 ## 0.23.0 (2026-11-30)
 
 Published: egui-pop-hooks 0.5.0, egui-pop-core 0.19.0, egui-pop-api 0.21.0, egui-pop-test 0.22.0, egui-pop-viewport 0.19.0, egui-pop-i18n 0.21.0, egui-pop-agent 0.16.0, egui-pop-editors 0.21.0, egui-pop-platform 0.21.0, egui-pop-views 0.22.0, egui-pop-imaging 0.21.0, egui-pop 0.23.0.
