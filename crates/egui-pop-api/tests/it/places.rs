@@ -415,6 +415,39 @@ fn a_dimmed_item_is_muted_said_unavailable_and_still_chosen() {
 }
 
 #[test]
+fn a_dimmed_item_says_its_tip_after_unavailable() {
+    let sections = vec![
+        PlaceSection::new("folders", "Folders")
+            .item(
+                PlaceItem::new("card", "Card folder")
+                    .detail("On uuid:card, unplugged")
+                    .dimmed(true),
+            )
+            .item(PlaceItem::new("bare", "Bare folder").dimmed(true))
+            .item(PlaceItem::new("plain", "Plain folder").detail("Signed in")),
+    ];
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(260.0, 240.0))
+        .build_ui(move |ui| {
+            PlacesPanel::new("test.dimmed", &sections).show(ui);
+        });
+    h.run();
+    let description = |label: &str| {
+        h.get_by_label(label)
+            .accesskit_node()
+            .data()
+            .description()
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        description("Card folder").as_deref(),
+        Some("Unavailable, On uuid:card, unplugged")
+    );
+    assert_eq!(description("Bare folder").as_deref(), Some("Unavailable"));
+    assert_eq!(description("Plain folder").as_deref(), Some("Signed in"));
+}
+
+#[test]
 fn the_row_hook_sees_every_row_shown_with_its_rect() {
     let h = library(Vec::new());
     let ids: Vec<&str> = h.state().rows.iter().map(|(id, _)| id.as_str()).collect();
