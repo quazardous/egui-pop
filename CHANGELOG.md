@@ -8,6 +8,18 @@ egui minor. Each crate has its own version
 names the crate it changes, and a release lists the versions it
 publishes.
 
+## 0.24.0 (2026-11-30)
+
+Published: egui-pop-model 0.15.0, egui-pop-core 0.20.0, egui-pop-api 0.22.0, egui-pop-test 0.23.0, egui-pop-viewport 0.20.0, egui-pop-i18n 0.22.0, egui-pop-agent 0.17.0, egui-pop-editors 0.22.0, egui-pop-platform 0.22.0, egui-pop-views 0.23.0, egui-pop-imaging 0.22.0, egui-pop 0.24.0.
+
+### Breaking changes
+
+- egui-pop, egui-pop-agent, egui-pop-api, egui-pop-core, egui-pop-editors, egui-pop-i18n, egui-pop-imaging, egui-pop-model, egui-pop-platform, egui-pop-test, egui-pop-viewport, egui-pop-views: Admin tables have an icon cell: a column `kind: "icon"` (`Records::icon`) shows the record's `IconCell`, a registry icon's name with an optional tone and its reason (`tip`), plain text or a translated `CellText` key with arguments. The reason is the cell's tooltip and its accessible name, so a state is said by a symbol and screen readers and agents still read why. An unknown icon name draws the placeholder and is logged once. The admin `Tone` gains `Muted` (`tone_named("muted")`), which a row's tone key also accepts. Breaking: `CellKind` and the admin `Tone` gain a variant, so an exhaustive `match` on either needs an arm for `Icon` and `Muted`.
+
+### Fixes
+
+- egui-pop, egui-pop-api, egui-pop-model: The jobs centre no longer loses or resurrects jobs around a dismiss: dismissing a job forgets only its ended descendants, a child still going on becomes a top-level job and ends on its own; a job forgotten leaves a tombstone (256 at most, 60 seconds, `Jobs::with_tombstones`), so a late event for it is dropped instead of making it up again as a lone top-level job. A `job.started` for it is a new run. `Jobs::advance` and `Jobs::forgotten` are new.
+
 ## 0.23.1 (2026-11-30)
 
 Published: egui-pop-api 0.21.1, egui-pop 0.23.1.
