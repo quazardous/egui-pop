@@ -11,8 +11,8 @@
 //!
 //! | Kind (journal label) | Data |
 //! |---|---|
-//! | `job.started` | `id`, `title`, `kind`, `parent`, `weight` (its share of its parent), `total` (none: indeterminate), `steps` (`[{id, title, weight}]` or names), `cancellable` (true), `pausable` (false), `retryable` (true), `owner` (the plugin the job runs for), `command` (the command that started it) |
-//! | `job.progress` | `id`, `done`, `total`, `failed`, `skipped`, `item` (the current item), `item_progress` (0 to 1), `phase`, `step` (the current step), `step_done`, `step_total`, `estimate` (the host's own fraction, 0 to 1) |
+//! | `job.started` | `id`, `title`, `kind`, `badge` (a symbol before the title, [`JobBadge`]), `parent`, `weight` (its share of its parent), `total` (none: indeterminate), `steps` (`[{id, title, weight}]` or names), `cancellable` (true), `pausable` (false), `retryable` (true), `owner` (the plugin the job runs for), `command` (the command that started it) |
+//! | `job.progress` | `id`, `done`, `total`, `failed`, `skipped`, `item` (the current item), `item_progress` (0 to 1), `phase`, `step` (the current step), `step_done`, `step_total`, `estimate` (the host's own fraction, 0 to 1), `badge` (`null` takes it away) |
 //! | `job.item_failed` | `id`, `item`, `error` (the job goes on) |
 //! | `job.paused`, `job.resumed` | `id` |
 //! | `job.cancelling` | `id`, `reason` (why, when it was not the user) |
@@ -93,8 +93,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
+
+use crate::admin::{Tone, tone_named};
 
 /// A job started (or started again).
 pub const STARTED: &str = "job.started";
@@ -336,6 +338,67 @@ pub struct JobAction {
     pub args: Json,
 }
 
+/// A symbol drawn before a job's title (the node a remote job runs on, a
+/// state): a registry icon's name (`phosphor:hard-drives`), its tone, and
+/// its tooltip, which is also its accessible name, so a screen reader
+/// hears what the symbol means. Given by `job.started` or `job.progress`
+/// as `badge`:
+///
+/// ```json
+/// { "icon": "phosphor:hard-drives", "tone": "muted", "tip": "On the NAS" }
+/// ```
+///
+/// An icon the registry does not know draws its placeholder.
+///
+/// ```
+/// use egui_pop_model::admin::Tone;
+/// use egui_pop_model::jobs::JobBadge;
+/// use serde_json::json;
+///
+/// let badge = JobBadge::new("phosphor:hard-drives", "On the NAS").tone(Tone::Muted);
+/// let data = json!({ "icon": "phosphor:hard-drives", "tone": "muted", "tip": "On the NAS" });
+/// assert_eq!(serde_json::to_value(&badge).unwrap(), data);
+/// assert_eq!(JobBadge::of(&data), Some(badge));
+/// ```
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct JobBadge {
+    /// A registry icon's name.
+    pub icon: String,
+    /// Its tone; the text's when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    /// What it means: its tooltip and its accessible name.
+    pub tip: String,
+}
+
+impl JobBadge {
+    pub fn new(icon: &str, tip: &str) -> JobBadge {
+        JobBadge {
+            icon: icon.into(),
+            tone: None,
+            tip: tip.into(),
+        }
+    }
+
+    pub fn tone(mut self, tone: Tone) -> JobBadge {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// The badge an event's `badge` holds: an object with `icon`, `tip`
+    /// and `tone` (a name, as [`tone_named`] reads it); none for anything
+    /// else (null, an empty icon name).
+    pub fn of(v: &Json) -> Option<JobBadge> {
+        let icon = v["icon"].as_str().filter(|i| !i.is_empty())?;
+        Some(JobBadge {
+            icon: icon.into(),
+            tone: v["tone"].as_str().and_then(tone_named),
+            tip: v["tip"].as_str().unwrap_or_default().into(),
+        })
+    }
+}
+
 /// A job, as the events made it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Job {
@@ -343,6 +406,8 @@ pub struct Job {
     pub title: String,
     /// What kind of work (an icon role: `export`, `import`, `render`).
     pub kind: String,
+    /// A symbol before its title ([`JobBadge`]).
+    pub badge: Option<JobBadge>,
     /// Who published it (the journal's source).
     pub source: String,
     /// The plugin it runs for, when its `job.started` named one.
@@ -411,6 +476,7 @@ impl Job {
             id: id.into(),
             title: id.into(),
             kind: String::new(),
+            badge: None,
             source: String::new(),
             owner: None,
             command: None,
@@ -766,6 +832,9 @@ impl Jobs {
                 if let Some(h) = fraction(d, "estimate") {
                     job.hint = Some(h);
                 }
+                if let Some(badge) = d.get("badge") {
+                    job.badge = JobBadge::of(badge);
+                }
                 if let Some(step) = text(d, "step") {
                     let at = match job.step_index(&step) {
                         Some(i) => i,
@@ -942,6 +1011,7 @@ impl Jobs {
         job.serial = serial;
         job.title = text(d, "title").unwrap_or_else(|| id.into());
         job.kind = text(d, "kind").unwrap_or_default();
+        job.badge = JobBadge::of(&d["badge"]);
         job.source = text(d, "source").unwrap_or_else(|| e.source.into());
         job.owner = text(d, "owner");
         job.command = text(d, "command");
@@ -1452,6 +1522,42 @@ mod tests {
 
     fn near(a: Option<f64>, b: f64) -> bool {
         a.is_some_and(|a| (a - b).abs() < 1e-9)
+    }
+
+    #[test]
+    fn a_badge_comes_with_the_start_and_changes_with_progress() {
+        let mut f = Feed::new();
+        let nas = json!({ "icon": "phosphor:hard-drives", "tone": "muted", "tip": "On the NAS" });
+        f.at(
+            0.0,
+            STARTED,
+            json!({ "id": "r", "title": "Backup", "badge": nas }),
+        );
+        assert_eq!(
+            f.job("r").badge,
+            Some(JobBadge::new("phosphor:hard-drives", "On the NAS").tone(Tone::Muted))
+        );
+        // Said on the bus as it came.
+        assert_eq!(serde_json::to_value(f.job("r")).unwrap()["badge"], nas);
+        // A progress without one keeps it.
+        f.at(1.0, PROGRESS, json!({ "id": "r", "done": 1 }));
+        assert!(f.job("r").badge.is_some());
+        // A progress with one changes it, toneless.
+        f.at(
+            2.0,
+            PROGRESS,
+            json!({ "id": "r", "badge": { "icon": "warning", "tip": "NAS slow" } }),
+        );
+        assert_eq!(f.job("r").badge, Some(JobBadge::new("warning", "NAS slow")));
+        // `null` takes it away, as does a start again without one.
+        f.at(3.0, PROGRESS, json!({ "id": "r", "badge": null }));
+        assert_eq!(f.job("r").badge, None);
+        f.at(4.0, PROGRESS, json!({ "id": "r", "badge": nas }));
+        f.at(5.0, STARTED, json!({ "id": "r", "title": "Backup" }));
+        assert_eq!(f.job("r").badge, None);
+        // No icon, no badge.
+        assert_eq!(JobBadge::of(&json!({ "icon": "", "tip": "x" })), None);
+        assert_eq!(JobBadge::of(&json!("warning")), None);
     }
 
     #[test]

@@ -1020,14 +1020,25 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
     let enabled = ui.is_enabled();
     let said = item.said();
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, &said));
+    // Its tip: its detail, else its path.
+    let tip = item
+        .detail
+        .clone()
+        .or_else(|| item.path.as_ref().map(|p| p.display().to_string()));
     let description = match (&item.line, item.dimmed) {
         (Some(line), false) => Some(line.clone()),
+        // A dimmed item says why: "Unavailable", its line, its tip (the
+        // plain reason, "On uuid:card, unplugged"), so that a screen
+        // reader hears what the pointer reads; egui only puts a tip into
+        // an empty description.
         (line, true) => {
             let word = egui_pop_core::strings::tr(&ctx, &txt::FILES_PLACE_DIMMED);
-            Some(match line {
-                Some(line) => format!("{word}, {line}"),
-                None => word,
-            })
+            let said = [Some(word), line.clone(), tip.clone()]
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>();
+            Some(said.join(", "))
         }
         (None, false) => None,
     };
@@ -1161,11 +1172,7 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
             }
         }
     }
-    let r = match item
-        .detail
-        .clone()
-        .or_else(|| item.path.as_ref().map(|p| p.display().to_string()))
-    {
+    let r = match tip {
         Some(tip) => r.on_hover_text(tip),
         None => r,
     };

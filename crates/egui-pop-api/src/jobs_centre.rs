@@ -5,7 +5,8 @@
 //! <div class="warning">Experimental: may change in any release
 //! (docs/stability.md).</div>
 //!
-//! Each job shows its title, its state, a bar of its estimated overall
+//! Each job shows its badge (a registry symbol, its tooltip its
+//! accessible name), its title, its state, a bar of its estimated overall
 //! percentage (stacked with its failed and skipped items), "n of m",
 //! the current step and item, the time left, the reason it failed, and
 //! buttons that ask the host (pause, resume, cancel, retry) or forget it
@@ -32,7 +33,7 @@ use egui_pop_core::strings;
 use egui_pop_core::theme::Tokens;
 use egui_pop_core::ui::UiPop;
 use egui_pop_model::ids::PanelId;
-use egui_pop_model::jobs::{Job, JobState, Request};
+use egui_pop_model::jobs::{Job, JobBadge, JobState, Request};
 
 use crate::app::AppHandle;
 use crate::jobs::{self, JOBS, JobsService};
@@ -233,6 +234,34 @@ fn plain_log(ui: &mut Ui, jobs: &JobsService, job: &Job) {
         });
 }
 
+/// A job's badge ([`JobBadge`]): its registry icon in its tone, its tip
+/// in a tooltip and as its accessible name. A name the registry does not
+/// know draws the placeholder and is logged once
+/// ([`registry::resolve`](egui_pop_core::icon::registry::resolve)).
+fn badge_icon(ui: &mut Ui, badge: &JobBadge) {
+    use egui_pop_core::icon::{IconWidget, Source, Tone as IconTone, registry};
+    use egui_pop_model::admin::Tone as BadgeTone;
+    const SURFACE: &str = "jobs centre badge";
+    registry::record(ui.ctx(), SURFACE, &badge.tip, &badge.icon);
+    let tone = match badge.tone {
+        Some(BadgeTone::Info) => IconTone::Info,
+        Some(BadgeTone::Success) => IconTone::Success,
+        Some(BadgeTone::Warning) => IconTone::Warning,
+        Some(BadgeTone::Danger) => IconTone::Danger,
+        Some(BadgeTone::Muted) => IconTone::Muted,
+        None => IconTone::Default,
+    };
+    let r = ui.add(
+        IconWidget::new(Source::named(&badge.icon, SURFACE))
+            .size(Size::Inline)
+            .tone(tone)
+            .label(&badge.tip),
+    );
+    if !badge.tip.is_empty() {
+        r.on_hover_text(&badge.tip);
+    }
+}
+
 /// Draws one job, its log console when open, and its children.
 pub fn job_row(ui: &mut Ui, app: &AppHandle, jobs: &JobsService, job: &Job, depth: usize) {
     let ctx = ui.ctx().clone();
@@ -251,6 +280,9 @@ pub fn job_row(ui: &mut Ui, app: &AppHandle, jobs: &JobsService, job: &Job, dept
         let chevron = ui.add(icon.size(Size::Inline).label(&name).sense_click());
         if chevron.clicked() {
             jobs.set_expanded(&job.id, !open);
+        }
+        if let Some(badge) = &job.badge {
+            badge_icon(ui, badge);
         }
         ui.label(RichText::new(&job.title).strong());
         let color = match job.state {

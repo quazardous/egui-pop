@@ -38,8 +38,8 @@ as a reviewed file (`crates/egui-pop-api/tests/bus/jobs-points.txt`).
 
 | Kind (journal label) | Data |
 |---|---|
-| `job.started` | `id`, `title`, `kind`, `parent`, `weight`, `total` (none: indeterminate), `steps` (`[{id, title, weight}]`), `cancellable` (true), `pausable` (false), `retryable` (true), `owner` (the plugin it runs for), `command` (the command that started it) |
-| `job.progress` | `id`, `done`, `total`, `failed`, `skipped`, `item`, `item_progress` (0 to 1), `phase`, `step`, `step_done`, `step_total`, `estimate` (the host's own fraction) |
+| `job.started` | `id`, `title`, `kind`, `badge` (`{icon, tone, tip}`: a registry symbol before the title, its tip its tooltip and accessible name), `parent`, `weight`, `total` (none: indeterminate), `steps` (`[{id, title, weight}]`), `cancellable` (true), `pausable` (false), `retryable` (true), `owner` (the plugin it runs for), `command` (the command that started it) |
+| `job.progress` | `id`, `done`, `total`, `failed`, `skipped`, `item`, `item_progress` (0 to 1), `phase`, `step`, `step_done`, `step_total`, `estimate` (the host's own fraction), `badge` (`null` takes it away) |
 | `job.item_failed` | `id`, `item`, `error` (the job goes on) |
 | `job.paused`, `job.resumed` | `id` |
 | `job.cancelling` | `id`, `reason` (why, when it was not the user) |
