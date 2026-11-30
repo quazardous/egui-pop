@@ -1987,9 +1987,9 @@ dependencies = [
 
 [[package]]
 name = "egui_stack"
-version = "0.32.0"
+version = "0.32.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02b11091639dca237dd6384b4fd94b9ca36446e60bd4f2379a347e381c297b74"
+checksum = "5f0ab1c1c83487fd468568e652351fb2a6c64914ddfe9eb30f90580610ee7168"
 dependencies = [
  "bus-contract",
  "duplicate",
