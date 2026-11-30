@@ -22,9 +22,9 @@ use egui_pop_core::widgets;
 use egui_pop_model::admin::hooks::Values;
 use egui_pop_model::admin::layers::ValueScope;
 use egui_pop_model::admin::{
-    Action, ActionStyle, CellKind, Column, Confirmation, Field, FieldKind, Item, RecordSource,
-    Records, RowField, Scope, Section, StatusSource, Tone, Tree, cell_text, form_context, holds,
-    meter_share, row_context, template, tone_named,
+    Action, ActionStyle, CellKind, CellText, Column, Confirmation, Field, FieldKind, IconCell,
+    Item, RecordSource, Records, RowField, Scope, Section, StatusSource, Tone, Tree, cell_text,
+    form_context, holds, meter_share, row_context, template, tone_named,
 };
 use egui_pop_model::fuzzy;
 use egui_pop_model::ids::{CommandId, SettingId};
@@ -1316,9 +1316,14 @@ fn row_actions(
     }
 }
 
-/// A column's cell: its text, or its meter.
+/// A column's cell: its text, its meter, or its icon.
 fn cell(ui: &mut Ui, c: &Column, row: &Json, tone: Option<Tone>) -> egui::Response {
     let v = &row[c.key.as_str()];
+    if c.kind == CellKind::Icon
+        && let Some(icon) = IconCell::of(v)
+    {
+        return icon_cell(ui, c, row, &icon, tone);
+    }
     if c.kind == CellKind::Meter
         && let Some(share) = meter_share(v)
     {
@@ -1346,6 +1351,75 @@ fn cell(ui: &mut Ui, c: &Column, row: &Json, tone: Option<Tone>) -> egui::Respon
     match tone {
         Some(tone) => ui.add(Indicator::text(text).tone(kit_tone(tone))),
         None => ui.label(text),
+    }
+}
+
+/// An icon cell: the registry's icon at the row's size, in its tone (the
+/// row's when it has none). Its tooltip is its reason, and so is its
+/// accessible name, so agents and screen readers read why; the column's
+/// title names a cell with no reason. A name the registry does not know
+/// draws the placeholder and is logged once ([`registry::resolve`]).
+///
+/// [`registry::resolve`]: egui_pop_core::icon::registry::resolve
+fn icon_cell(
+    ui: &mut Ui,
+    c: &Column,
+    row: &Json,
+    icon: &IconCell,
+    row_tone: Option<Tone>,
+) -> egui::Response {
+    use egui_pop_core::icon::{IconWidget, Size, Source, Tone as IconTone, registry};
+    let tip = match (&icon.tip, &c.text) {
+        (Some(t), _) => cell_words(ui.ctx(), t),
+        (None, Some(k)) => cell_text(&row[k.as_str()]),
+        (None, None) => String::new(),
+    };
+    let surface = format!("admin table column {}", c.key);
+    let source = Source::named(&icon.icon, &surface);
+    let label = if tip.is_empty() { &c.title } else { &tip };
+    registry::record(ui.ctx(), &surface, label, &icon.icon);
+    let tone = match icon.tone.or(row_tone) {
+        Some(Tone::Info) => IconTone::Info,
+        Some(Tone::Success) => IconTone::Success,
+        Some(Tone::Warning) => IconTone::Warning,
+        Some(Tone::Danger) => IconTone::Danger,
+        Some(Tone::Muted) => IconTone::Muted,
+        None => IconTone::Default,
+    };
+    let resp = ui.add(
+        IconWidget::new(source)
+            .size(Size::Inline)
+            .tone(tone)
+            .label(label),
+    );
+    if tip.is_empty() {
+        resp
+    } else {
+        resp.on_hover_text(tip)
+    }
+}
+
+/// A record's words in the interface's language: plain text as it is, a
+/// keyed text translated with its arguments.
+fn cell_words(ctx: &egui::Context, t: &CellText) -> String {
+    match t {
+        CellText::Plain(s) => s.clone(),
+        CellText::Key { key, text, args } => {
+            let texts: Vec<(&str, String)> = args
+                .iter()
+                .filter(|(_, v)| !v.is_number())
+                .map(|(k, v)| (k.as_str(), cell_text(v)))
+                .collect();
+            let mut a: Vec<(&str, strings::Arg<'_>)> = texts
+                .iter()
+                .map(|(k, v)| (*k, strings::Arg::Str(v.as_str())))
+                .collect();
+            a.extend(
+                args.iter()
+                    .filter_map(|(k, v)| v.as_f64().map(|n| (k.as_str(), strings::Arg::Num(n)))),
+            );
+            strings::lookup_with(ctx, key, text, &a)
+        }
     }
 }
 
@@ -1526,7 +1600,7 @@ fn records_read(
                         ui.set_max_width(width);
                         row_actions(ui, app, admin, &mut r.row_actions.iter().rev(), &v, &cx);
                         for c in r.columns.iter().rev() {
-                            if c.kind == CellKind::Meter {
+                            if matches!(c.kind, CellKind::Meter | CellKind::Icon) {
                                 cell(ui, c, row, None);
                                 continue;
                             }
@@ -1583,6 +1657,7 @@ pub(super) fn kit_tone(tone: Tone) -> KitTone {
         Tone::Success => KitTone::Success,
         Tone::Warning => KitTone::Warning,
         Tone::Danger => KitTone::Danger,
+        Tone::Muted => KitTone::Muted,
     }
 }
 

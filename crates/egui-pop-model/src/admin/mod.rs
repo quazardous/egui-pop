@@ -736,6 +736,8 @@ pub enum Tone {
     Success,
     Warning,
     Danger,
+    /// Paused, asleep, not reached yet: secondary.
+    Muted,
 }
 
 /// Where a status reads its value.
@@ -839,7 +841,7 @@ pub struct Column {
     #[serde(default, skip_serializing_if = "CellKind::is_text")]
     pub kind: CellKind,
     /// A meter's words, from this key of the record (`120 GB free of
-    /// 1 TB`).
+    /// 1 TB`); an icon's tooltip when its value is a bare name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
@@ -854,11 +856,123 @@ pub enum CellKind {
     /// A bar filled by a share from 0 to 1 (used of total, done of all),
     /// with its words over it; text when the value is not a number.
     Meter,
+    /// An icon of the registry, toned, its reason in a tooltip and in
+    /// its accessible name ([`IconCell`]): a state said by a symbol.
+    Icon,
 }
 
 impl CellKind {
     pub fn is_text(&self) -> bool {
         *self == CellKind::Text
+    }
+}
+
+/// A cell's words a record gives: plain text, or a string key with its
+/// English and its `{ $name }` arguments, translated where it is shown.
+///
+/// ```json
+/// "Offline since Monday"
+/// { "key": "storage-node-offline", "text": "Offline since { $since }", "args": { "since": "Monday" } }
+/// ```
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CellText {
+    Plain(String),
+    Key {
+        key: String,
+        /// The English shown without a translation (the key when empty).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+        /// Its arguments: texts placed verbatim, numbers written for the
+        /// language.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        args: serde_json::Map<String, Json>,
+    },
+}
+
+impl CellText {
+    /// Plain text.
+    pub fn plain(text: &str) -> CellText {
+        CellText::Plain(text.into())
+    }
+
+    /// A string key and its English.
+    pub fn key(key: &str, english: &str) -> CellText {
+        CellText::Key {
+            key: key.into(),
+            text: english.into(),
+            args: serde_json::Map::new(),
+        }
+    }
+
+    /// An argument of a keyed text (none for plain text).
+    pub fn arg(mut self, name: &str, value: impl Into<Json>) -> CellText {
+        if let CellText::Key { args, .. } = &mut self {
+            args.insert(name.into(), value.into());
+        }
+        self
+    }
+}
+
+/// An icon cell's value in a record ([`CellKind::Icon`]): a registry
+/// icon's name (`phosphor:cloud-slash`, `warning`), its tone, and the
+/// reason the tooltip and the accessible name say. A bare string is the
+/// icon alone; a column's `text` key then gives its tooltip.
+///
+/// ```json
+/// { "icon": "phosphor:cloud-slash", "tone": "muted",
+///   "tip": { "key": "node-offline", "text": "Offline since { $since }", "args": { "since": "Monday" } } }
+/// ```
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IconCell {
+    pub icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<CellText>,
+}
+
+impl IconCell {
+    pub fn new(icon: &str) -> IconCell {
+        IconCell {
+            icon: icon.into(),
+            tone: None,
+            tip: None,
+        }
+    }
+
+    pub fn tone(mut self, tone: Tone) -> IconCell {
+        self.tone = Some(tone);
+        self
+    }
+
+    pub fn tip(mut self, tip: CellText) -> IconCell {
+        self.tip = Some(tip);
+        self
+    }
+
+    /// The icon cell a record's value holds: a name, or an object with
+    /// `icon`, `tone` (a name, as [`tone_named`] reads it) and `tip`;
+    /// none for anything else (null, an empty name).
+    pub fn of(v: &Json) -> Option<IconCell> {
+        let (icon, tone, tip) = match v {
+            Json::String(s) => (s.as_str(), None, None),
+            Json::Object(o) => (
+                o.get("icon").and_then(Json::as_str)?,
+                o.get("tone").and_then(Json::as_str).and_then(tone_named),
+                o.get("tip")
+                    .and_then(|t| serde_json::from_value::<CellText>(t.clone()).ok()),
+            ),
+            _ => return None,
+        };
+        if icon.is_empty() {
+            return None;
+        }
+        Some(IconCell {
+            icon: icon.into(),
+            tone,
+            tip,
+        })
     }
 }
 
@@ -1009,7 +1123,7 @@ pub struct Records {
     /// A table's columns; a list's trailing values.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<Column>,
-    /// A key whose value (`info`, `success`, `warning`, `danger`) tones
+    /// A key whose value (`info`, `success`, `warning`, `danger`, `muted`) tones
     /// the row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone_key: Option<String>,
@@ -1092,6 +1206,18 @@ impl Records {
             title: title.into(),
             kind: CellKind::Meter,
             text: Some(text.into()),
+        });
+        self
+    }
+
+    /// An icon column: the [`IconCell`] at `key`, its tooltip (when the
+    /// value is a bare name) at `tip`.
+    pub fn icon(mut self, key: &str, title: &str, tip: Option<&str>) -> Records {
+        self.columns.push(Column {
+            key: key.into(),
+            title: title.into(),
+            kind: CellKind::Icon,
+            text: tip.map(Into::into),
         });
         self
     }
@@ -1191,6 +1317,7 @@ pub fn tone_named(name: &str) -> Option<Tone> {
         "success" | "ok" | "fine" => Some(Tone::Success),
         "warning" | "warn" => Some(Tone::Warning),
         "danger" | "error" | "problem" => Some(Tone::Danger),
+        "muted" => Some(Tone::Muted),
         _ => None,
     }
 }
@@ -1876,6 +2003,53 @@ mod tests {
         assert!(Records::rows_of(&answer, "/none").is_empty());
         assert_eq!(cell_text(&json!(["a", 2])), "a, 2");
         assert_eq!(tone_named("problem"), Some(Tone::Danger));
+    }
+
+    #[test]
+    fn an_icon_column_and_its_cells_round_trip() {
+        let r = Records::command("nodes", "Nodes", "storage.nodes", "/nodes", "id")
+            .column("name", "Name")
+            .icon("state", "State", Some("why"));
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(
+            json["columns"][1],
+            json!({ "key": "state", "title": "State", "kind": "icon", "text": "why" })
+        );
+        assert_eq!(serde_json::from_value::<Records>(json).unwrap(), r);
+
+        let cell = IconCell::new("phosphor:cloud-slash")
+            .tone(Tone::Muted)
+            .tip(CellText::key("node-offline", "Offline since { $since }").arg("since", "Monday"));
+        let json = serde_json::to_value(&cell).unwrap();
+        assert_eq!(
+            json,
+            json!({ "icon": "phosphor:cloud-slash", "tone": "muted", "tip": {
+                "key": "node-offline", "text": "Offline since { $since }",
+                "args": { "since": "Monday" } } })
+        );
+        assert_eq!(
+            serde_json::from_value::<IconCell>(json.clone()).unwrap(),
+            cell
+        );
+        assert_eq!(IconCell::of(&json), Some(cell));
+
+        // A plain tip, a bare name, a tone by any of its names; nothing
+        // for null or an empty name.
+        let plain = IconCell::new("success").tip(CellText::plain("Online"));
+        let json = serde_json::to_value(&plain).unwrap();
+        assert_eq!(json, json!({ "icon": "success", "tip": "Online" }));
+        assert_eq!(serde_json::from_value::<IconCell>(json).unwrap(), plain);
+        assert_eq!(
+            IconCell::of(&json!("warning")),
+            Some(IconCell::new("warning"))
+        );
+        assert_eq!(
+            IconCell::of(&json!({ "icon": "error", "tone": "problem" })),
+            Some(IconCell::new("error").tone(Tone::Danger))
+        );
+        assert_eq!(IconCell::of(&Json::Null), None);
+        assert_eq!(IconCell::of(&json!("")), None);
+        assert_eq!(tone_named("muted"), Some(Tone::Muted));
     }
 
     #[test]

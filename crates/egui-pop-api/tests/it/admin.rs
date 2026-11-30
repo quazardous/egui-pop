@@ -104,9 +104,14 @@ impl Plugin for Compute {
                 Ok(json!({ "nodes": [
                     { "id": "n1", "name": "Render box", "on": true, "pool": "fast",
                       "pools": [{ "value": "slow", "label": "Slow pool" }],
-                      "share": 0.25, "shareText": "A quarter busy", "remote": true },
+                      "share": 0.25, "shareText": "A quarter busy", "remote": true,
+                      "state": { "icon": "success", "tone": "success", "tip": {
+                          "key": "test-node-online", "text": "Online since { $since }",
+                          "args": { "since": "Monday" } } } },
                     { "id": "n2", "name": "Desk", "on": false, "pool": "slow",
-                      "share": 0.5, "shareText": "Half busy", "remote": false }
+                      "share": 0.5, "shareText": "Half busy", "remote": false,
+                      "state": { "icon": "test-admin:no-such-icon", "tone": "muted",
+                          "tip": "Not reached yet" } }
                 ] }))
             },
         )?;
@@ -187,6 +192,7 @@ impl Plugin for Compute {
                         Records::command("nodes", "", "compute.nodes", "/nodes", "id")
                             .column("name", "Name")
                             .meter("share", "Load", "shareText")
+                            .icon("state", "State", None)
                             .row_field(RowField::text(
                                 "name",
                                 "Node name",
@@ -635,6 +641,56 @@ fn row_fields_write_through_their_command_and_actions_confirm_first() {
     h.run();
     h.run();
     assert_eq!(last_run(&h, &NODE_REMOVE), Some(json!({ "node": "n1" })));
+}
+
+#[test]
+fn an_icon_cell_is_named_by_its_reason_shown_on_hover() {
+    let mut h = harness();
+    h.ctx.all_styles_mut(|s| s.interaction.tooltip_delay = 0.0);
+    run(&mut h, &CMD_OPEN, json!({ "path": "hardware/nodes" }));
+    for _ in 0..3 {
+        h.run();
+    }
+    // The accessible name is the tooltip's text: a keyed text with its
+    // argument, and a plain one.
+    let online = || {
+        egui_kittest::kittest::By::new()
+            .role(egui::accesskit::Role::Image)
+            .label("Online since Monday")
+    };
+    h.get(online());
+    h.get(
+        egui_kittest::kittest::By::new()
+            .role(egui::accesskit::Role::Image)
+            .label("Not reached yet"),
+    );
+    egui_pop_test::assert_all_named(&h);
+    assert_eq!(h.get_all_by_label("Online since Monday").count(), 1);
+    // Hovered, it shows its reason.
+    h.get(online()).hover();
+    for _ in 0..4 {
+        h.run();
+    }
+    assert_eq!(
+        h.get_all_by_label("Online since Monday").count(),
+        2,
+        "the tooltip shows the reason"
+    );
+    // An unknown name is drawn as the placeholder, still named, and
+    // reported once with the column that drew it.
+    let unknown = egui_pop_core::icon::registry::unknown();
+    let u = unknown
+        .iter()
+        .find(|u| u.name == "test-admin:no-such-icon")
+        .expect("the unknown icon is reported");
+    assert_eq!(u.surfaces, vec!["admin table column state".to_string()]);
+    let drawn = egui_pop_core::icon::registry::drawn(&h.ctx);
+    assert!(
+        drawn
+            .iter()
+            .any(|d| d.label == "Not reached yet" && d.icon == "test-admin:no-such-icon"),
+        "{drawn:?}"
+    );
 }
 
 #[test]
