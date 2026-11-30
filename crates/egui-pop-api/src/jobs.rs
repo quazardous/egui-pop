@@ -235,16 +235,22 @@ impl JobsService {
         self.with(|j| j.log_from(id, from).into_iter().map(String::from).collect())
     }
 
-    /// Forgets a finished job.
+    /// Forgets a finished job and its finished children; a child still
+    /// going on becomes a top-level job. A late event for a job forgotten
+    /// is dropped ([`Jobs::dismiss`]).
     pub fn dismiss(&self, id: &str) -> bool {
+        let now = self.now();
         let mut s = lock(&self.state);
         s.expanded.remove(id);
+        s.jobs.advance(now);
         s.jobs.dismiss(id)
     }
 
     /// Forgets every finished job.
     pub fn clear_finished(&self) {
+        let now = self.now();
         let mut s = lock(&self.state);
+        s.jobs.advance(now);
         s.jobs.clear_finished();
         let State { jobs, expanded, .. } = &mut *s;
         expanded.retain(|id| jobs.get(id).is_some());
