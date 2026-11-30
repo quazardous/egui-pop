@@ -60,7 +60,7 @@ impl std::fmt::Debug for TreeSitterHighlighter {
 
 impl TreeSitterHighlighter {
     /// A highlighter named `name` (for the debug bridge) over `config`,
-    /// which it configures with [`CAPTURES`].
+    /// which it configures with `CAPTURES`.
     pub fn new(name: impl Into<String>, mut config: HighlightConfiguration) -> Self {
         config.configure(CAPTURES);
         Self {

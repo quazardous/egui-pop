@@ -71,7 +71,7 @@ assert!(report.failures.is_empty());
   every listener reads, the `Value` a listener edits. Declaring it
   (`Kernel::declare`, with a `PointSpec`) is optional and adds a
   description and a deadline for introspection.
-- **Ids are checked** (bus-contract 0.5): a point id is a `PointId`,
+- **Ids are checked** (bus-contract 0.5 and later): a point id is a `PointId`,
   checked when made, so a bad one in a `const` does not compile; a
   listener id breaking the same rule (`<prefix>.<segment>…`, the first
   segment `[a-z][a-z0-9_-]*`) is refused with `Refused::BadId` and
