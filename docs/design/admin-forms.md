@@ -42,7 +42,19 @@ the record's title. **Confirmations**: an action declares one (title,
 text, verb, danger; its texts may name the row) and the dialogs'
 Confirm asks it before the command runs; a `confirm` hook is asked the
 same way. A **meter** column (`CellKind::Meter`): a share from 0 to 1
-drawn as a bar with the words of another key. Row fields and row
+drawn as a bar with the words of another key. An **icon** column
+(`CellKind::Icon`, `Records::icon`) says a state by a symbol, as the
+guideline "symbols over text" asks: the record's value is an
+`IconCell`, a registry icon's name (`phosphor:cloud-slash`, `warning`)
+with an optional tone (`info`, `success`, `warning`, `danger`, `muted`)
+and its reason (`tip`): plain text, or a `CellText` key with its English
+and arguments (`{"key": "node-offline", "text": "Offline since { $since
+}", "args": {"since": "Monday"}}`), translated where it is shown. A bare
+name is the icon alone, its reason then read at the column's `text` key.
+The reason is the tooltip and the accessible name, so screen readers
+and agents read why. A name the registry does not know draws the
+placeholder, logged once and listed by `icon::registry::unknown` with
+the column (`admin table column <key>`). Row fields and row
 actions read their `when` and `enabled` against the record
 (`row.<key>`). A source answering an object at its pointer is one
 record, so a single record (a backup strategy) is edited as a list of
@@ -404,6 +416,8 @@ registered in Rust (the volume registry). It declares:
 - **add** (a command, often with a form) and **remove** (a command, with
   a confirmation), when the source allows them;
 - a **tone** per row from a field (a finding's level, a volume offline);
+- an **icon** cell per row from a field: a state said by a symbol, its
+  reason in the tooltip (a node offline, asleep, refused);
 - an **empty state** (a message and an action: "No backup disk yet. Add
   one…");
 - **group by** a field (findings by level, volumes online then offline).
@@ -558,7 +572,7 @@ list until something needs them.
 | `status` | A row whose control is a value with a tone, a badge, a meter (used of total) or a relative time ("2 days ago"). |
 | `action` | A button: primary (one per page at most), secondary, danger; or a link in a row. |
 | `record list` | List items with a title, subtitle, trailing value, tone, row actions; an expander for row fields. |
-| `record table` | egui-pop's data table with sorting, selection, row actions, a details pane. |
+| `record table` | egui-pop's data table with sorting, selection, row actions, a details pane. Its cells: text, a meter (a share with its words), an icon (a registry icon, its tone, its reason as tooltip and accessible name). |
 | `stepper` | The wizard's steps: on the left panel in the admin shell, as a header strip in a narrow window. |
 | `footer` | A task's bar: presets menu, totals, Cancel, the run verb. |
 | `progress` | A job's bar, "n of m", the item, time left, Cancel, the log toggle (the jobs centre's row). |
