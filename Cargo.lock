@@ -662,15 +662,15 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "bus-contract"
-version = "1.0.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd8944c20f8375b9665063a540b57fc24dfe5263d0f5684398c088e34821d551"
+checksum = "ba445cf665b95f93e2c9d33e10556d9efad68b8719e286fe2b96e5f829ad7566"
 
 [[package]]
 name = "bus-contract-crossing"
-version = "0.3.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c96996366baf33817f0a9b965b165982a26c58e1115990e2fd791e1ba369ddcf"
+checksum = "0e2fd12a6e93df12de5360efcd21187a664f6e6f3448098e652c69f0db8ebca4"
 dependencies = [
  "bus-contract",
  "bus-contract-journal",
@@ -678,36 +678,36 @@ dependencies = [
 
 [[package]]
 name = "bus-contract-defer"
-version = "0.3.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4aa3895233620ef9acb4b6c0fbaed5c5d7544d616f4d3d22f920d90a166c3273"
+checksum = "3c26252cd230e17ffcfa7d51bed9c2a58759d8daafd29156c832a50bc57975dd"
 dependencies = [
  "bus-contract",
 ]
 
 [[package]]
 name = "bus-contract-journal"
-version = "0.3.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6670084e457390417a3f2bcad37ba0ec1ba6645075b3450717b5d685a45a9eb"
+checksum = "f622fa481c98f00b77a24a8f2b20d4f9054e6a85789d0e1ef85eedef77d10e87"
 dependencies = [
  "bus-contract",
 ]
 
 [[package]]
 name = "bus-contract-timings"
-version = "0.3.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e9b3b79fdffb77089ae7ac5616b2d06e4cc3113f558f53e811b7ff5c61d64fe"
+checksum = "66a3f6b43a67c181bc725a0629db2d049fa7cff23e240e1c7b627efd6e33ab7d"
 dependencies = [
  "bus-contract",
 ]
 
 [[package]]
 name = "bus-kernel"
-version = "0.4.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1b82a37aef8444edc20b2624beb728f4eb9d6767e94c7e662484fb71815ce7b"
+checksum = "668e9d5a127d4a412c13dd358d955895e0c687c2ecf494f357d6f26fad2f2cc5"
 dependencies = [
  "bus-contract",
  "bus-contract-crossing",
@@ -1163,7 +1163,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.8",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1987,9 +1987,9 @@ dependencies = [
 
 [[package]]
 name = "egui_stack"
-version = "0.32.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02b11091639dca237dd6384b4fd94b9ca36446e60bd4f2379a347e381c297b74"
+checksum = "aa5a540cccbda898c97466eee1ebf870e116935e9a609157d98d22fd6499085d"
 dependencies = [
  "bus-contract",
  "duplicate",
