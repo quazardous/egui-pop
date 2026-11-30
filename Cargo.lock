@@ -1452,7 +1452,7 @@ dependencies = [
 
 [[package]]
 name = "egui-pop"
-version = "0.23.0"
+version = "0.23.1"
 dependencies = [
  "egui",
  "egui-pop-api",
@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "egui-pop-api"
-version = "0.21.0"
+version = "0.21.1"
 dependencies = [
  "bus-contract",
  "bus-contract-crossing",
