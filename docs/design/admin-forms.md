@@ -538,6 +538,42 @@ ctx.admin(
 - **Seen by agents**: an `admin` collector gives the resolved tree, and
   the inspector counts the custom pages and widgets (the exceptions).
 
+### 3.8 Ordering
+
+`Tree::merge` places the sections of every manifest in their scope, once
+for all, after each merge:
+
+1. **Anchors first choice.** A section says where it goes relative to
+   another, whichever manifest declares it: `after: "storage/volumes"`
+   or `before: …` (the builder's `s.after("storage/volumes")`; an id
+   alone, `after: "volumes"`, means a section of the same scope). An
+   anchor resolves once every manifest is merged, so it may name a
+   section of a manifest merged later; two sections anchored after the
+   same one keep their declared order, and `after` wins over `before`.
+2. **Without an anchor**, the key is (rank, the manifest's registration
+   rank, the position in the manifest). The rank is the section's explicit
+   `order` if it has one (`s.order(n)`, or `order` in the JSON), else its
+   position among its manifest's sections **of the same scope**. Before,
+   it was the position among all the manifest's sections, so inserting a
+   section in one scope shifted the numbers of the manifest's sections in
+   every other scope and moved them among another manifest's; now an
+   insert moves nothing outside its own scope and manifest. The builder
+   leaves `order` at 0 (no explicit order); the generated settings pages
+   number theirs, and the settings window's pages sit at 1000 and after,
+   Advanced at 2000, so the existing pages keep their places.
+3. **No silent tie.** Two manifests giving sections of one scope the same
+   explicit, non-zero `order` are still placed in registration order,
+   with an `admin-order-tie` diagnostic naming both. An anchor naming no
+   section of the scope (or a cycle of anchors) leaves its section at the
+   end of its scope, with an `admin-unknown-anchor` diagnostic.
+   `Tree::order_diagnostics` gives them; the admin service logs each once,
+   when it first shows, and keeps it with the manifests' diagnostics.
+
+Until 0.24 a section's `order` was its index in its own manifest and the
+sections of all manifests were sorted together by it: inserting a section
+in one manifest moved another manifest's sections that happened to share
+the number.
+
 ## 4. The standard bricks
 
 The list is closed: adding a brick is a decision in this note, not in a

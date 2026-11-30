@@ -80,6 +80,9 @@ pub fn settings<'a>(entries: impl IntoIterator<Item = Entry<'a>>) -> Manifest {
         {
             Some(i) => &mut m.sections[i],
             None => {
+                // An explicit order: the generated pages keep their
+                // place among the manifests' (docs/design/admin-forms.md,
+                // "Ordering").
                 let order = m.sections.len() as i32;
                 m.sections.push(Section {
                     meta: Meta {
@@ -87,11 +90,11 @@ pub fn settings<'a>(entries: impl IntoIterator<Item = Entry<'a>>) -> Manifest {
                         ..Meta::new(&id, e.section)
                     },
                     scope: scope.into(),
-                    parent: None,
                     groups: vec![Group {
                         meta: Meta::new("main", ""),
                         items: Vec::new(),
                     }],
+                    ..Section::default()
                 });
                 m.sections.last_mut().expect("just pushed")
             }

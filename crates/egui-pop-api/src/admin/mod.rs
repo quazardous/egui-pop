@@ -503,7 +503,18 @@ impl Admin {
             d.push_quiet(x.clone());
         }
         tree.merge(m);
-        *lock(&self.diagnostics) = d;
+        // The tree is built often: an ordering problem is logged once,
+        // when it first shows, and kept with the others.
+        let mut last = lock(&self.diagnostics);
+        for x in tree.order_diagnostics() {
+            if last.all().contains(x) {
+                d.push_quiet(x.clone());
+            } else {
+                d.push(x.clone());
+            }
+        }
+        *last = d;
+        drop(last);
         tree
     }
 
