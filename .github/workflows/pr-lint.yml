@@ -90,6 +90,11 @@ jobs:
       - name: Paths named in docs/ resolve
         if: ${{ !cancelled() }}
         run: cargo xtask doc-paths --check
+      # The templates propose the facade's MAJOR.MINOR, so a release
+      # that forgets them fails here, not on next afterwards.
+      - name: Templates propose the current egui-pop
+        if: ${{ !cancelled() }}
+        run: cargo xtask templates --check
       - name: Licences and advisories
         if: ${{ !cancelled() }}
         run: cargo deny check

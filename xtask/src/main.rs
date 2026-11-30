@@ -64,6 +64,7 @@ mod gallery;
 mod publish;
 mod release;
 mod shards;
+mod templates;
 mod ui_index;
 
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
@@ -128,7 +129,11 @@ Tasks:
   release-notes [--no-commit]
                          after knope's PrepareRelease (`knope release`):
                          write the release into CHANGELOG.md from the
-                         changesets it consumed, then commit it, signed off
+                         changesets it consumed, set the templates'
+                         egui-pop version, then commit it, signed off
+  templates [--check]    set the egui-pop version the templates'
+                         cargo-generate.toml proposes to the facade's
+                         MAJOR.MINOR; --check fails when it differs
   tag                    tag the facade's minor, vX.Y.0, on HEAD once it is
                          on crates.io (local; pushing it is left to you)
 
@@ -389,6 +394,7 @@ fn main() -> ExitCode {
         Some("changeset-check") => release::check(&args[1..]),
         Some("release-notes") => release::notes(&args[1..]),
         Some("tag") => release::tag(&args[1..]),
+        Some("templates") => templates::templates(&args[1..]),
         Some("-h" | "--help") => {
             println!("{USAGE}");
             Ok(())
