@@ -38,6 +38,16 @@
 //! its progress is reset, its log kept, its finished children
 //! forgotten.
 //!
+//! **Forgetting a job** ([`Jobs::dismiss`], [`Jobs::clear_finished`],
+//! the history's trim) takes it and its ended descendants away; a
+//! descendant still going on is kept and becomes a top-level job (its
+//! `parent` cleared), so it stays in sight and ends on its own. A job
+//! forgotten leaves a tombstone, kept [`TOMBSTONE_SECS`] seconds (by the
+//! events' clock) and at most [`TOMBSTONES`] of them: an event for it
+//! arriving late (a progress, a log line, its end) is dropped rather
+//! than making the job up again; a `job.started` for it is a new run
+//! and lifts the tombstone.
+//!
 //! **Every job carries an estimated overall fraction** ([`Job::fraction`],
 //! 0 to 1), or none while it cannot estimate (indeterminate):
 //!
@@ -203,6 +213,11 @@ pub const LOG_LINES: usize = 5000;
 pub const HISTORY: usize = 100;
 /// How many failed items a job keeps.
 pub const ITEM_ERRORS: usize = 100;
+/// How many forgotten jobs are remembered by default, to drop their late
+/// events.
+pub const TOMBSTONES: usize = 256;
+/// How long (seconds) a forgotten job is remembered by default.
+pub const TOMBSTONE_SECS: f64 = 60.0;
 
 /// How quickly the rate follows the latest events (0 to 1).
 const ALPHA: f64 = 0.3;
@@ -573,6 +588,14 @@ pub struct Jobs {
     log_lines: usize,
     history: usize,
     changed: BTreeSet<String>,
+    /// Jobs forgotten lately, oldest first, with when: their late events
+    /// are dropped.
+    tombstones: VecDeque<(String, f64)>,
+    tombstone_count: usize,
+    tombstone_secs: f64,
+    /// The time of the last event folded: when a job forgotten between
+    /// events was forgotten.
+    now: f64,
 }
 
 impl Default for Jobs {
@@ -613,6 +636,51 @@ impl Jobs {
             log_lines: LOG_LINES,
             history: HISTORY,
             changed: BTreeSet::new(),
+            tombstones: VecDeque::new(),
+            tombstone_count: TOMBSTONES,
+            tombstone_secs: TOMBSTONE_SECS,
+            now: 0.0,
+        }
+    }
+
+    /// Remembers at most `count` forgotten jobs, each for `secs` seconds,
+    /// to drop their late events (0 turns it off).
+    pub fn with_tombstones(mut self, count: usize, secs: f64) -> Self {
+        self.tombstone_count = count;
+        self.tombstone_secs = secs.max(0.0);
+        self
+    }
+
+    /// Moves the model's clock on to `now` (it never goes back): when a
+    /// job forgotten from now on is forgotten. Folding an event does it.
+    pub fn advance(&mut self, now: f64) {
+        self.now = self.now.max(now);
+    }
+
+    /// Whether `id` was forgotten lately: its events are dropped until a
+    /// `job.started` starts it again.
+    pub fn forgotten(&self, id: &str) -> bool {
+        self.tombstones.iter().any(|(t, _)| t == id)
+    }
+
+    fn bury(&mut self, id: &str) {
+        if self.tombstone_count == 0 {
+            return;
+        }
+        self.tombstones.retain(|(t, _)| t != id);
+        self.tombstones.push_back((id.to_string(), self.now));
+        while self.tombstones.len() > self.tombstone_count {
+            self.tombstones.pop_front();
+        }
+    }
+
+    fn expire_tombstones(&mut self, now: f64) {
+        while self
+            .tombstones
+            .front()
+            .is_some_and(|(_, at)| now - at >= self.tombstone_secs)
+        {
+            self.tombstones.pop_front();
         }
     }
 
@@ -631,6 +699,8 @@ impl Jobs {
     /// Folds an event at time `now`; whether it changed a job.
     pub fn apply(&mut self, e: &Incoming<'_>, now: f64) -> bool {
         use JobEventKind as K;
+        self.advance(now);
+        self.expire_tombstones(now);
         if matches!(
             e.kind,
             K::CommandDispatched | K::CommandDone | K::CommandFailed
@@ -649,8 +719,14 @@ impl Jobs {
             return false;
         }
         if e.kind == K::Started {
+            // A new run: no longer forgotten.
+            self.tombstones.retain(|(t, _)| *t != id);
             self.start(&id, e, now);
         } else if !self.jobs.contains_key(&id) {
+            if self.forgotten(&id) {
+                // A late event for a job forgotten: not made up again.
+                return false;
+            }
             // A host that skipped `job.started`: the job is made up.
             self.serial += 1;
             let mut job = Job::new(&id, now, self.serial);
@@ -1165,35 +1241,45 @@ impl Jobs {
         back
     }
 
-    /// Forgets a job and its children (a dismissed error, a cleared
-    /// history entry); an active job is kept, unless it is orphaned
-    /// (nothing may ever end it).
+    /// Forgets a job and its ended descendants (a dismissed error, a
+    /// cleared history entry); an active job is kept, unless it is
+    /// orphaned (nothing may ever end it). A descendant still going on
+    /// (and not orphaned) is not forgotten with it: it becomes a
+    /// top-level job, with its own children, and ends on its own. Each
+    /// job forgotten leaves a tombstone: its late events are dropped.
     pub fn dismiss(&mut self, id: &str) -> bool {
-        if self
-            .jobs
-            .get(id)
-            .is_none_or(|j| j.active() && j.orphaned.is_none())
-        {
+        let goes_on = |j: &Job| j.active() && j.orphaned.is_none();
+        if self.jobs.get(id).is_none_or(goes_on) {
             return false;
         }
         let mut gone = vec![id.to_string()];
+        let mut kept = Vec::new();
         let mut i = 0;
         while i < gone.len() {
             let parent = gone[i].clone();
-            gone.extend(
-                self.jobs
-                    .values()
-                    .filter(|j| j.parent.as_deref() == Some(parent.as_str()))
-                    .map(|j| j.id.clone()),
-            );
-            i += 1;
-            if i > 4096 {
-                break;
+            for j in self
+                .jobs
+                .values()
+                .filter(|j| j.parent.as_deref() == Some(parent.as_str()))
+            {
+                if goes_on(j) {
+                    kept.push(j.id.clone());
+                } else if !gone.contains(&j.id) {
+                    gone.push(j.id.clone());
+                }
             }
+            i += 1;
+        }
+        for id in kept {
+            if let Some(j) = self.jobs.get_mut(&id) {
+                j.parent = None;
+            }
+            self.changed.insert(id);
         }
         for id in gone {
             self.jobs.remove(&id);
             self.logs.remove(&id);
+            self.bury(&id);
             self.changed.insert(id);
         }
         true
@@ -1608,5 +1694,79 @@ mod tests {
         let d = f.jobs.describe(1.0);
         assert_eq!(d["jobs"].as_array().unwrap().len(), 3);
         assert_eq!(d["idle"], false);
+    }
+
+    #[test]
+    fn dismissing_a_parent_keeps_a_running_child_as_a_top_level_job() {
+        let mut f = Feed::new();
+        f.at(0.0, STARTED, json!({ "id": "p" }));
+        f.at(0.0, STARTED, json!({ "id": "done", "parent": "p" }));
+        f.at(0.0, STARTED, json!({ "id": "busy", "parent": "p" }));
+        f.at(0.0, STARTED, json!({ "id": "grand", "parent": "busy" }));
+        f.at(1.0, FINISHED, json!({ "id": "done" }));
+        f.at(2.0, FINISHED, json!({ "id": "p" }));
+        assert!(f.jobs.dismiss("p"));
+        assert!(f.jobs.get("p").is_none());
+        assert!(f.jobs.get("done").is_none(), "an ended child goes");
+        let busy = f.job("busy");
+        assert!(busy.active(), "a running child stays");
+        assert_eq!(busy.parent, None);
+        assert_eq!(f.job("grand").parent.as_deref(), Some("busy"));
+        let roots: Vec<&str> = f.jobs.roots().iter().map(|j| j.id.as_str()).collect();
+        assert_eq!(roots, ["busy"]);
+        // It ends on its own, then goes with the finished ones.
+        f.at(3.0, FINISHED, json!({ "id": "grand" }));
+        f.at(3.0, FINISHED, json!({ "id": "busy" }));
+        assert_eq!(f.job("busy").state, JobState::Done);
+        f.jobs.clear_finished();
+        assert!(f.jobs.is_empty());
+    }
+
+    #[test]
+    fn a_late_event_for_a_forgotten_job_is_dropped() {
+        let mut f = Feed::new();
+        f.at(0.0, STARTED, json!({ "id": "e" }));
+        f.at(1.0, FINISHED, json!({ "id": "e" }));
+        assert!(f.jobs.dismiss("e"));
+        assert!(f.jobs.forgotten("e"));
+        f.at(1.5, PROGRESS, json!({ "id": "e", "done": 3 }));
+        f.at(1.5, LOG, json!({ "id": "e", "text": "late" }));
+        f.at(2.0, FINISHED, json!({ "id": "e" }));
+        assert!(f.jobs.get("e").is_none(), "not made up again");
+        assert!(f.jobs.is_empty());
+        // An unknown job never forgotten is still made up.
+        f.at(2.0, PROGRESS, json!({ "id": "x", "done": 1 }));
+        assert!(f.jobs.get("x").is_some());
+        // A new start of the forgotten job is a new run.
+        f.at(3.0, STARTED, json!({ "id": "e" }));
+        assert!(!f.jobs.forgotten("e"));
+        assert!(f.job("e").active());
+    }
+
+    #[test]
+    fn tombstones_expire_and_are_bounded() {
+        let mut f = Feed::new();
+        f.jobs = Jobs::new().with_tombstones(2, 10.0);
+        for id in ["a", "b", "c"] {
+            f.at(0.0, STARTED, json!({ "id": id }));
+            f.at(0.0, FINISHED, json!({ "id": id }));
+            f.jobs.dismiss(id);
+        }
+        // At most two are kept: the oldest went.
+        assert!(!f.jobs.forgotten("a"));
+        assert!(f.jobs.forgotten("b") && f.jobs.forgotten("c"));
+        // Past their time, they go too: a later event makes the job up.
+        f.at(10.0, PROGRESS, json!({ "id": "b", "done": 1 }));
+        assert!(!f.jobs.forgotten("b") && !f.jobs.forgotten("c"));
+        assert!(f.jobs.get("b").is_some());
+        // The clock moved on between events counts as the time forgotten.
+        f.at(11.0, STARTED, json!({ "id": "d" }));
+        f.at(11.0, FINISHED, json!({ "id": "d" }));
+        f.jobs.advance(30.0);
+        f.jobs.dismiss("d");
+        f.at(35.0, PROGRESS, json!({ "id": "d" }));
+        assert!(f.jobs.get("d").is_none());
+        f.at(40.0, PROGRESS, json!({ "id": "d" }));
+        assert!(f.jobs.get("d").is_some());
     }
 }
