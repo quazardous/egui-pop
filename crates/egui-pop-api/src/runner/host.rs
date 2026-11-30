@@ -162,6 +162,8 @@ pub fn detach() {
     PAIRS.with_borrow_mut(Pairs::clear);
 }
 
+/// The main window's id, for `native`'s runner (feature `create-native`).
+#[cfg(feature = "create-native")]
 pub(super) fn main_window_id() -> Option<WindowId> {
     ROOT_ID.get()
 }
