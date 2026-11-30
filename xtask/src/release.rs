@@ -23,12 +23,13 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::publish::{self, Package};
+use crate::templates;
 
 /// Where the changesets are, from the workspace's root.
 const DIR: &str = ".changeset";
 
 /// The facade: its minors are tagged, and name the releases they are in.
-const FACADE: &str = "egui-pop";
+pub(crate) const FACADE: &str = "egui-pop";
 
 /// How far a change moves a crate's version. Before 1.0, knope applies
 /// `major` to the middle number (0.2.3 to 0.3.0) and both `minor` and
@@ -518,6 +519,14 @@ pub fn notes(args: &[String]) -> Result<(), String> {
     let section = section(&released, &changesets, &unreleased, &today());
     fs::write(&path, format!("{head}{section}{rest}")).map_err(|e| format!("CHANGELOG.md: {e}"))?;
     git(&root, &["add", "CHANGELOG.md"])?;
+    // The templates propose the released facade's minor.
+    if let Some((_, v)) = released.iter().find(|(n, _)| n == FACADE) {
+        let minor = templates::major_minor(v).ok_or_else(|| format!("{FACADE} {v}: no minor"))?;
+        for file in templates::sync(&root, &minor)? {
+            git(&root, &["add", file])?;
+            println!("{file}: egui-pop {minor}");
+        }
+    }
     let label = match released.iter().find(|(n, _)| n == FACADE) {
         Some((_, v)) => v.clone(),
         None => released

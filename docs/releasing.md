@@ -129,7 +129,10 @@ Publishing is the owner's call, and stays a manual step.
    knope raises each crate's version from the pending changesets (its
    manifest, its requirement in `[workspace.dependencies]`, `Cargo.lock`)
    and deletes them; then `cargo xtask release-notes` writes the release
-   into `CHANGELOG.md` and commits everything, signed off, as
+   into `CHANGELOG.md`, sets the egui-pop version both templates'
+   `cargo-generate.toml` propose to the facade's `MAJOR.MINOR` (`cargo
+   xtask templates`; pr-lint's `cargo xtask templates --check` fails a
+   release that leaves it behind), and commits everything, signed off, as
    `chore(release): <the facade's version>` (or the crates and their
    versions when the facade does not move). The section lists the
    crates it publishes and groups the entries under "Breaking changes",
