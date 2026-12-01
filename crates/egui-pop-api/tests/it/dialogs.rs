@@ -1049,3 +1049,83 @@ fn the_button_order_follows_the_platform() {
         ButtonOrder::PrimaryLast
     );
 }
+
+/// A form's path field gives its chooser a title of its own (not the
+/// field's label), a purpose its last folder is remembered under (the form's
+/// command and the field's key by default), and a readable filter name.
+#[test]
+fn a_path_field_titles_its_chooser_and_names_its_filter() {
+    let dir = std::env::temp_dir().join(format!("egui-pop-dialogs-title-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("work")).unwrap();
+    std::fs::write(dir.join("node.enrol"), "x").unwrap();
+    let (mut h, runs, d) = harness();
+    d.open(
+        Form::new("Workspace", "Go", GO)
+            .field_at(
+                "directory",
+                Descriptor::path("directory", PathKind::Dir, &[]).dialog_title("Open a workspace"),
+                Value::Text(dir.display().to_string()),
+            )
+            .field_at(
+                "enrol",
+                Descriptor::path("file", PathKind::File, &["enrol"])
+                    .dialog_title("Choose an enrolment file")
+                    .dialog_purpose("doc.enrol")
+                    .filter_name("Enrolment files"),
+                Value::Text(dir.join("none").display().to_string()),
+            ),
+    );
+    h.run();
+    h.query_all_by_label("Browse…").next().unwrap().click();
+    h.run_steps(8);
+    h.run();
+    assert!(h.query_by_label("Open a workspace").is_some());
+    h.get_by_label("work").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Choose “work”")
+        .click();
+    h.run();
+    h.run();
+    assert!(h.query_by_label("Open a workspace").is_none(), "closed");
+    // Remembered under the form's command and the field's key.
+    let app = h.state().handle().clone();
+    assert_eq!(
+        egui_pop_api::files::last_folder(&app, "doc.go.directory"),
+        Some(dir.join("work"))
+    );
+    h.query_all_by_label("Browse…").nth(1).unwrap().click();
+    h.run_steps(8);
+    h.run();
+    assert!(h.query_by_label("Choose an enrolment file").is_some());
+    // The filter is named (the combo's accessible name is "File type").
+    let snapshot = h.state().handle().debug_snapshot();
+    assert_eq!(
+        snapshot["files"]["open"][0]["picker"]["filter"],
+        json!("Enrolment files"),
+        "{}",
+        snapshot["files"]
+    );
+    h.get_by_label("node.enrol").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Open").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        egui_pop_api::files::last_folder(&app, "doc.enrol"),
+        Some(dir.clone())
+    );
+    h.get_by_role_and_label(Role::Button, "Go").click();
+    h.run();
+    h.run();
+    let (args, _) = runs.borrow()[0].clone();
+    assert_eq!(
+        args["directory"],
+        json!(dir.join("work").display().to_string())
+    );
+    assert_eq!(
+        args["enrol"],
+        json!(dir.join("node.enrol").display().to_string())
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

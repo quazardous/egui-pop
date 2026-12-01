@@ -4515,12 +4515,10 @@ fn the_files_page_selects_several_and_says_what_a_folder_selected_means() {
     h.get_by_role_and_label(Role::ListBoxOption, "Photos")
         .click();
     settle_picker(&mut h);
+    // The button names the folder it takes.
     assert!(
-        h.query_by_role_and_label(
-            Role::Label,
-            "Selected: Photos. The button chooses it, Enter goes into it"
-        )
-        .is_some()
+        h.query_by_role_and_label(Role::Button, "Choose “Photos”")
+            .is_some()
     );
     egui_pop_test::assert_all_named(&h);
     h.hover_at(egui::pos2(5.0, 5.0));

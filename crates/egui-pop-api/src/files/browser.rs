@@ -5233,6 +5233,12 @@ impl FileBrowser {
         self.error.as_ref()
     }
 
+    /// How many entries listed the filter or the query hide: an empty view
+    /// with some is "no results", without any an empty place.
+    pub fn filtered_out_count(&self) -> usize {
+        self.filtered_out.len()
+    }
+
     /// The entries shown, in order: a group's members are not among them
     /// ([`FileBrowser::group_of`]).
     pub fn entries(&self) -> &[SourceEntry] {

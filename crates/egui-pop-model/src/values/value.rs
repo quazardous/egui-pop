@@ -123,16 +123,62 @@ pub enum PathKind {
 }
 
 /// A text that names a path on disk: what it names and, for a file, the
-/// extensions accepted (none: any). A form shows it with a Browse button.
+/// extensions accepted (none: any). A form shows it with a Browse button,
+/// whose chooser [`title`](Self::title), [`purpose`](Self::purpose) and
+/// [`filter_name`](Self::filter_name) the hint may give. Built with
+/// [`PathHint::new`] or [`Descriptor::path`]: a field added later breaks
+/// nobody.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct PathHint {
     pub kind: PathKind,
     /// Without the dot, lowercase (`json`, `txt`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+    /// The chooser's title, a task ("Choose the export folder"); none: the
+    /// field's label.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The key the chooser's last folder is remembered under; none: the
+    /// form's command and the field's key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// What the chooser calls the extensions' filter ("Enrolment files");
+    /// none: the extensions joined.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter_name: Option<String>,
 }
 
 impl PathHint {
+    /// A path of `kind`; for a file, the extensions accepted (none: any).
+    pub fn new(kind: PathKind, extensions: &[&str]) -> Self {
+        Self {
+            kind,
+            extensions: extensions.iter().map(|e| e.to_lowercase()).collect(),
+            title: None,
+            purpose: None,
+            filter_name: None,
+        }
+    }
+
+    /// The chooser's title, a task rather than the field's label.
+    pub fn title(mut self, title: &str) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// The key the chooser's last folder is remembered under.
+    pub fn purpose(mut self, key: &str) -> Self {
+        self.purpose = Some(key.into());
+        self
+    }
+
+    /// What the chooser calls the extensions' filter.
+    pub fn filter_name(mut self, name: &str) -> Self {
+        self.filter_name = Some(name.into());
+        self
+    }
+
     /// Whether a file's name has an accepted extension.
     pub fn accepts(&self, path: &std::path::Path) -> bool {
         self.extensions.is_empty()
@@ -317,12 +363,31 @@ impl Descriptor {
     /// the extensions accepted (none: any).
     pub fn path(label: &str, kind: PathKind, extensions: &[&str]) -> Self {
         Self {
-            path: Some(PathHint {
-                kind,
-                extensions: extensions.iter().map(|e| e.to_lowercase()).collect(),
-            }),
+            path: Some(PathHint::new(kind, extensions)),
             ..Self::base(Type::Text, label, Value::Text(String::new()))
         }
+    }
+
+    /// A path's chooser title, a task ("Open a workspace") rather than the
+    /// field's label; nothing for a value that names no path.
+    pub fn dialog_title(mut self, title: &str) -> Self {
+        self.path = self.path.map(|p| p.title(title));
+        self
+    }
+
+    /// The key a path's chooser remembers its last folder under (default:
+    /// the form's command and the field's key); nothing for a value that
+    /// names no path.
+    pub fn dialog_purpose(mut self, key: &str) -> Self {
+        self.path = self.path.map(|p| p.purpose(key));
+        self
+    }
+
+    /// What a path's chooser calls its extensions' filter ("Enrolment
+    /// files"); nothing for a value that names no path.
+    pub fn filter_name(mut self, name: &str) -> Self {
+        self.path = self.path.map(|p| p.filter_name(name));
+        self
     }
 
     pub fn description(mut self, text: &str) -> Self {

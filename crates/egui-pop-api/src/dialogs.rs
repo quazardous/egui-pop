@@ -2458,7 +2458,7 @@ fn body(ui: &mut Ui, app: &AppHandle, o: &mut Open, header: Header<'_>) -> Optio
                 .show(ui, |ui| {
                     for (n, field) in f.fields.iter_mut().enumerate() {
                         let label = ui.label(&field.descriptor.label);
-                        let r = edit_field(ui, field, browse, label.id);
+                        let r = edit_field(ui, field, browse, &f.command, label.id);
                         if first && n == 0 {
                             r.request_focus();
                         }
@@ -2989,6 +2989,7 @@ fn edit_field(
     ui: &mut Ui,
     field: &mut Field,
     browse: &mut Option<(String, FileRequest)>,
+    command: &CommandId,
     label: egui::Id,
 ) -> Response {
     let d = &field.descriptor;
@@ -3033,7 +3034,12 @@ fn edit_field(
                 {
                     *browse = Some((
                         field.key.clone(),
-                        request_for(&field.descriptor.label, v, &hint),
+                        request_for(
+                            &field.descriptor.label,
+                            v,
+                            &hint,
+                            &format!("{command}.{}", field.key),
+                        ),
                     ));
                 }
                 r
@@ -3045,18 +3051,40 @@ fn edit_field(
     r.labelled_by(label)
 }
 
-/// The choice a path field's Browse asks for.
-fn request_for(label: &str, value: &str, hint: &PathHint) -> FileRequest {
+/// The choice a path field's Browse asks for: titled by the hint, else by
+/// the field's label; its last folder remembered under the hint's purpose,
+/// else `purpose`. A value naming a folder (or a file in one) starts there,
+/// over the purpose's last folder.
+fn request_for(label: &str, value: &str, hint: &PathHint, purpose: &str) -> FileRequest {
+    let title = hint.title.as_deref().unwrap_or(label);
     let mut r = match hint.kind {
-        PathKind::Dir => FileRequest::folder(label),
-        PathKind::File => FileRequest::open(label),
+        PathKind::Dir => FileRequest::folder(title),
+        PathKind::File => FileRequest::open(title),
     }
-    .directory(start_dir(value));
+    .purpose(hint.purpose.as_deref().unwrap_or(purpose));
+    r = match value_dir(value) {
+        Some(dir) => r.force_directory(dir),
+        None => r.directory(start_dir(value)),
+    };
     if !hint.extensions.is_empty() {
         let exts: Vec<&str> = hint.extensions.iter().map(String::as_str).collect();
-        r = r.filter(&exts.join(", "), &exts);
+        let name = hint.filter_name.clone().unwrap_or_else(|| exts.join(", "));
+        r = r.filter(&name, &exts);
     }
     r
+}
+
+/// The folder a value names, or holds its file: none for an empty value or
+/// one whose folder is gone.
+fn value_dir(value: &str) -> Option<PathBuf> {
+    if value.trim().is_empty() {
+        return None;
+    }
+    let p = Path::new(value);
+    if p.is_dir() {
+        return Some(p.to_path_buf());
+    }
+    p.parent().filter(|d| d.is_dir()).map(Path::to_path_buf)
 }
 
 /// Starts the choice a Browse asked for (through the files plugin, else
