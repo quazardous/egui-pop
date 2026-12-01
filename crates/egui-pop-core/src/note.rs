@@ -516,10 +516,10 @@ fn seen(ui: &Ui, id: Id, note: &Note) -> String {
 
 /// The wall clock in UTC, `2026-12-01 10:42:03 UTC`.
 fn utc_now() -> String {
-    #[cfg(target_arch = "wasm32")]
-    use web_time::{SystemTime, UNIX_EPOCH};
     #[cfg(not(target_arch = "wasm32"))]
     use std::time::{SystemTime, UNIX_EPOCH};
+    #[cfg(target_arch = "wasm32")]
+    use web_time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
