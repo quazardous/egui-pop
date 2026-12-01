@@ -41,15 +41,23 @@ pub fn try_shared_setup() -> Result<WgpuSetupExisting, String> {
             // Vulkan alone where there is a Vulkan adapter (lavapipe): an
             // instance that also enumerates OpenGL makes an EGL context
             // current on whichever test thread asks, and the shared
-            // device would then be used from another.
-            let vulkan = std::panic::catch_unwind(|| {
-                let mut setup = default_wgpu_setup();
-                if let WgpuSetup::CreateNew(new) = &mut setup {
-                    new.instance_descriptor.backends = egui_wgpu::wgpu::Backends::VULKAN;
-                }
-                create_render_state(setup, RendererOptions::PREDICTABLE)
-            });
-            let rs = vulkan.or_else(|_| {
+            // device would then be used from another. Not tried on Windows
+            // (DirectX 12, WARP without a GPU) nor on macOS (Metal): there
+            // it would only fail, and its caught panic ("No adapter
+            // found") would read as the reason of any test failing after.
+            let vulkan = cfg!(all(unix, not(target_os = "macos")))
+                .then(|| {
+                    std::panic::catch_unwind(|| {
+                        let mut setup = default_wgpu_setup();
+                        if let WgpuSetup::CreateNew(new) = &mut setup {
+                            new.instance_descriptor.backends = egui_wgpu::wgpu::Backends::VULKAN;
+                        }
+                        create_render_state(setup, RendererOptions::PREDICTABLE)
+                    })
+                    .ok()
+                })
+                .flatten();
+            let rs = vulkan.map(Ok).unwrap_or_else(|| {
                 std::panic::catch_unwind(|| {
                     create_render_state(default_wgpu_setup(), RendererOptions::PREDICTABLE)
                 })
