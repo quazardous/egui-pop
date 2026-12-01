@@ -62,6 +62,12 @@ fn harness(page: &str) -> Harness<'static, Gallery> {
         .shared_wgpu()
         .build_eframe(move |cc| {
             egui_pop::core::motion::freeze(&cc.egui_ctx, 0.0);
+            // A dialog's buttons, and so its walk, in one order on every
+            // platform (Windows and KDE put the primary one first).
+            egui_pop::api::dialogs::ButtonOrder::pin(
+                &cc.egui_ctx,
+                egui_pop::api::dialogs::ButtonOrder::PrimaryLast,
+            );
             Gallery::from_creation_context(cc, options).expect("the gallery builds")
         });
     let _ = h.run_ok();
