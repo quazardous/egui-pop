@@ -2093,6 +2093,20 @@ egui-pop-menu-running = Running…
 
 egui-pop-menu-too-deep = `{ $menu }` nests too deep
 
+egui-pop-note-copied = Copied.
+
+egui-pop-note-copy = Copy
+
+egui-pop-note-details = Details
+
+egui-pop-note-error = Error
+
+egui-pop-note-info = Information
+
+egui-pop-note-success = Success
+
+egui-pop-note-warning = Warning
+
 egui-pop-nothing-matches = Nothing matches.
 
 egui-pop-number-decrease = Decrease { $label }

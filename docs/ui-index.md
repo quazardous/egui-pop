@@ -122,6 +122,7 @@ To add an entry, give the item a doc line
 | a hover card, a rich tooltip with rows and links | `HoverCard`<br>`egui_pop::core::hover_card::HoverCard` | A hover card next to a widget. |
 | a toast, a short notice that fades | `Toasts`<br>`egui_pop::api::toasts::Toasts` | The queue of toasts. |
 | a tooltip | `.tip(..)`<br>`egui_pop::core::tooltip::TooltipExt::tip` | Shows `text` in the kit's tooltip while the widget is hovered and enabled, as `Response::on_hover_text` does with egui's. |
+| an inline message (an error, a warning, a success) in sentences, selectable and copyable | `Note`<br>`egui_pop::core::note::Note` | An inline message in sentences: see the module. |
 | why a control is disabled | `.disabled_tip(..)`<br>`egui_pop::core::tooltip::TooltipExt::disabled_tip` | Shows `text` in the kit's tooltip while the widget is hovered and disabled (the reason it is), as `Response::on_disabled_hover_text`. |
 
 ## Dialogs, menus and pages

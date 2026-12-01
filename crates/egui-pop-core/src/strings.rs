@@ -170,6 +170,20 @@ pub const RATING_CLEAR: StrKey = StrKey::new("egui-pop-rating-clear", "Clear rat
 /// A segmented control's button holding the options that do not fit.
 pub const SEGMENTED_MORE: StrKey =
     StrKey::new("egui-pop-segmented-more", "More choices: { $control }");
+/// A note's Copy button: its name and tooltip.
+pub const NOTE_COPY: StrKey = StrKey::new("egui-pop-note-copy", "Copy");
+/// Said beside a note's Copy button for a moment after a click.
+pub const NOTE_COPIED: StrKey = StrKey::new("egui-pop-note-copied", "Copied.");
+/// The title of a note's folded technical details.
+pub const NOTE_DETAILS: StrKey = StrKey::new("egui-pop-note-details", "Details");
+/// The name and tooltip of an information note's symbol.
+pub const NOTE_INFO: StrKey = StrKey::new("egui-pop-note-info", "Information");
+/// The name and tooltip of a success note's symbol.
+pub const NOTE_SUCCESS: StrKey = StrKey::new("egui-pop-note-success", "Success");
+/// The name and tooltip of a warning note's symbol.
+pub const NOTE_WARNING: StrKey = StrKey::new("egui-pop-note-warning", "Warning");
+/// The name and tooltip of an error note's symbol.
+pub const NOTE_ERROR: StrKey = StrKey::new("egui-pop-note-error", "Error");
 
 /// Every string egui-pop core shows, for catalogues and tests.
 pub const ALL: &[StrKey] = &[
@@ -235,6 +249,13 @@ pub const ALL: &[StrKey] = &[
     RATING_SET,
     RATING_CLEAR,
     SEGMENTED_MORE,
+    NOTE_COPY,
+    NOTE_COPIED,
+    NOTE_DETAILS,
+    NOTE_INFO,
+    NOTE_SUCCESS,
+    NOTE_WARNING,
+    NOTE_ERROR,
 ];
 
 /// A value placed in a `{ $name }` placeholder.

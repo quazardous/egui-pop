@@ -1038,6 +1038,13 @@ egui-pop-menu-no-command bc82ca60d66d3250
 egui-pop-menu-not-available 524c1220e4ae9c91
 egui-pop-menu-running e0a93f028c576a1e
 egui-pop-menu-too-deep 5cd39c4fd4375d09
+egui-pop-note-copied 6a1af6540e3f5739
+egui-pop-note-copy 424486452ba52062
+egui-pop-note-details 6b7485aa06c674c5
+egui-pop-note-error 1e732d4d496b57f9
+egui-pop-note-info 5d0c399e4eefe425
+egui-pop-note-success 4362ec580019d536
+egui-pop-note-warning b31f78108878cdd7
 egui-pop-nothing-matches 309c11f6f6ffe243
 egui-pop-number-decrease 9cb8cb2574be5f19
 egui-pop-number-increase dd3f6818b734855d

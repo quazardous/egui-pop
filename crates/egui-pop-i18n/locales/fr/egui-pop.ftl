@@ -1672,6 +1672,20 @@ egui-pop-section-resize = Redimensionner { $section }
 
 egui-pop-segmented-more = Autres choix : { $control }
 
+egui-pop-note-copy = Copier
+
+egui-pop-note-copied = Copié.
+
+egui-pop-note-details = Détails
+
+egui-pop-note-info = Information
+
+egui-pop-note-success = Réussite
+
+egui-pop-note-warning = Avertissement
+
+egui-pop-note-error = Erreur
+
 egui-pop-fold-toggle = Afficher ou masquer { $item }
 
 egui-pop-dialog-resize = Redimensionner { $dialog }

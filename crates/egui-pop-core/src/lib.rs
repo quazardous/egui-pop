@@ -53,6 +53,8 @@
 //! - [`indicator`]: micro-indicators (dots and LEDs, badges, pips,
 //!   flags, swatches, icons by state) drawn by the kit, passive or
 //!   buttons, inline or on a widget, recorded for agents;
+//! - [`note`]: an inline message in sentences (an error, a warning),
+//!   wrapped, selectable and copyable, announced to screen readers;
 //! - [`ui`]: layout helpers named by role on egui's `Ui` (text roles,
 //!   spacing by intent, a card and a button in a tone);
 //! - [`sections`]: collapsible sections stacked in a panel, each a
@@ -103,6 +105,7 @@ pub mod late;
 pub mod latest;
 pub mod layers;
 pub mod motion;
+pub mod note;
 pub mod number;
 pub mod overlay;
 pub mod param;
