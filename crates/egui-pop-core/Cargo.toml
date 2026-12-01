@@ -58,6 +58,10 @@ egui-pop-model.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# MIT OR Apache-2.0: the wall clock on the web too (when a note was
+# shown, in what its Copy button copies), where
+# `std::time::SystemTime::now` panics.
+web-time = "1"
 
 [dev-dependencies]
 # Path only (left out when publishing): the `critical` mark of the

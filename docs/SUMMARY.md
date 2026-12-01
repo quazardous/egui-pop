@@ -48,6 +48,7 @@
 - [Rating stars](rating.md)
 - [Text and code editors](editors.md)
 - [Micro-indicators](indicators.md)
+- [Notices](notices.md)
 - [Collapsible sections](sections.md)
 - [Overlays, placement, layers and header bands](overlays.md)
 - [Dialogs and the settings window](dialogs.md)

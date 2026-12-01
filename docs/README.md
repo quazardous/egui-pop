@@ -166,6 +166,9 @@ of every crate with every feature on.
   providers, steps and agent commands; a terminal over a
   pseudo-terminal or a log console, its keys and focus rules; the survey
   behind them.
+- [Notices](notices.md): a message in sentences inside a page (a
+  `Note`): its severity's symbol, wrapped and selectable text, folded
+  details, Copy, announced to screen readers.
 - [Micro-indicators](indicators.md): dots and LEDs, count badges,
   activity pips, flags, swatches and icons by state, drawn by the kit,
   passive (their meaning in their host's name) or buttons, inline or on

@@ -94,6 +94,9 @@ pub mod progress {}
 #[doc = include_str!("../../../docs/indicators.md")]
 pub mod indicators {}
 
+#[doc = include_str!("../../../docs/notices.md")]
+pub mod notices {}
+
 #[doc = include_str!("../../../docs/sections.md")]
 pub mod sections {}
 

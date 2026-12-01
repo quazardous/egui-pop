@@ -39,8 +39,8 @@
 use egui::accesskit::Role;
 use egui::{Align, Key, Modifiers, Ui};
 use egui_pop_core::a11y;
-use egui_pop_core::indicator::Indicator;
 use egui_pop_core::lock;
+use egui_pop_core::note::Note;
 use egui_pop_core::strings::{self, Arg};
 use egui_pop_core::theme::Tokens;
 use egui_pop_core::ui::UiPop as _;
@@ -591,7 +591,7 @@ pub(super) fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
                 }
             }
             if let Some(reason) = reason {
-                ui.add(Indicator::text(reason).tone(egui_pop_core::kit::Tone::Danger));
+                Note::error(reason).compact().show(ui);
             }
         });
     });
@@ -730,7 +730,9 @@ fn step_page(
 
 /// A problem, under its field or at the end of the step.
 fn problem(ui: &mut Ui, p: &Problem) {
-    ui.add(Indicator::text(&p.message).tone(shell::kit_tone(p.tone)));
+    Note::new(shell::severity_of(p.tone), p.message.clone())
+        .copyable(false)
+        .show(ui);
 }
 
 /// A draft field's row: its label and control (a toggle, a number, a
