@@ -58,9 +58,12 @@ egui-pop-model.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# MIT OR Apache-2.0: the wall clock on the web too (when a note was
-# shown, in what its Copy button copies), where
-# `std::time::SystemTime::now` panics.
+
+# MIT OR Apache-2.0: the wall clock on the web (when a note was shown, in
+# what its Copy button copies), where `std::time::SystemTime::now` panics.
+# Web only: native builds use std, so the light dependency sets
+# (tools/light-deps.txt) do not grow.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"
 
 [dev-dependencies]
