@@ -32,9 +32,9 @@ use egui_pop_model::values::{Change, Set, Value};
 use egui_pop_test::walk::{self, Press};
 use serde_json::json;
 
-/// The root as the picker names it: a test's `/top` is `\top` on Windows,
-/// rebuilt with its own separator.
-const ROOT: &str = std::path::MAIN_SEPARATOR_STR;
+/// The root as the picker names it: a root without a drive (a test's
+/// `/top`) is `/` on every system.
+const ROOT: &str = "/";
 
 /// A path's text as a test writes it, `/` between its parts, is the one
 /// the picker reports: Windows puts its own separator where it builds a
