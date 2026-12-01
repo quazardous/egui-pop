@@ -1279,15 +1279,45 @@ egui-pop-files-selected = Sélection : { $count }
 
 egui-pop-files-selected-not-shown = Sélection : { $count } ({ $hidden } non affichés)
 
-egui-pop-files-selected-none = Rien de sélectionné : Entrée ou le bouton agit sur l’entrée en surbrillance
-
 egui-pop-files-select-folder = { $name } est un dossier : il n’est pas sélectionné avec les fichiers, Entrée y entre
 
 egui-pop-files-select-all-none = Aucun fichier affiché à sélectionner
 
-egui-pop-files-folder-selected = Sélection : { $name }. Le bouton le choisit, Entrée y entre
+egui-pop-files-open-one-file = Ouvrir 1 fichier
 
-egui-pop-files-folder-shown = Rien de sélectionné : le bouton choisit le dossier affiché, { $name }
+egui-pop-files-open-files = Ouvrir { $count } fichiers
+
+egui-pop-files-choose-named = Choisir « { $name } »
+
+egui-pop-files-readout-file = Fichier : { $name }
+
+egui-pop-files-readout-enter = Entre dans { $name }
+
+egui-pop-files-readout-save = { $name } dans { $folder }
+
+egui-pop-files-name-needed = Saisissez un nom sous lequel enregistrer
+
+egui-pop-files-nothing-to-open = Rien à ouvrir ici
+
+egui-pop-files-empty-folder = Dossier vide
+
+egui-pop-files-no-subfolders = Aucun dossier ici
+
+egui-pop-files-no-results = Aucun résultat
+
+egui-pop-files-no-results-for = Rien dans ce dossier ne correspond à « { $text } »
+
+egui-pop-files-no-results-type = Aucun fichier de ce type : { $filter }
+
+egui-pop-files-clear-filter = Effacer le filtre
+
+egui-pop-files-show-all = Afficher tous les fichiers
+
+egui-pop-files-unreadable = Illisible
+
+egui-pop-files-retry = Réessayer
+
+egui-pop-files-go-up = Remonter
 
 egui-pop-files-recent = Récents
 

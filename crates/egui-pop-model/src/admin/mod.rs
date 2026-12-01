@@ -400,6 +400,21 @@ pub struct FileInput {
     /// The extensions offered, without the dot (none: any file).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+    /// A folder, not a file ([`Field::open_folder`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub folder: bool,
+    /// The chooser's title, a task ("Choose an enrolment file"); empty: the
+    /// field's title.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// The key the chooser's last folder is remembered under; empty:
+    /// `egui_pop.admin.<draft key>`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub purpose: String,
+    /// What the chooser calls the extensions' filter ("Enrolment files");
+    /// empty: the extensions joined.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub filter_name: String,
 }
 
 impl Input {
@@ -522,10 +537,49 @@ impl Field {
     pub fn open_file(mut self, extensions: &[&str]) -> Field {
         self.kind = Some(FieldKind::Path);
         self.input.file = Some(FileInput {
-            save: false,
-            name: String::new(),
             extensions: extensions.iter().map(|e| e.to_string()).collect(),
+            ..FileInput::default()
         });
+        self
+    }
+
+    /// A draft path field whose Browse chooses a folder.
+    pub fn open_folder(mut self) -> Field {
+        self.kind = Some(FieldKind::Path);
+        self.input.file = Some(FileInput {
+            folder: true,
+            ..FileInput::default()
+        });
+        self
+    }
+
+    /// A path field's chooser title, a task ("Choose an enrolment file")
+    /// rather than the field's title. After [`Field::open_file`],
+    /// [`Field::save_file`] or [`Field::open_folder`]; nothing before.
+    pub fn dialog_title(mut self, title: &str) -> Field {
+        if let Some(file) = &mut self.input.file {
+            file.title = title.into();
+        }
+        self
+    }
+
+    /// The key a path field's chooser remembers its last folder under
+    /// (default `egui_pop.admin.<draft key>`). After [`Field::open_file`],
+    /// [`Field::save_file`] or [`Field::open_folder`]; nothing before.
+    pub fn dialog_purpose(mut self, key: &str) -> Field {
+        if let Some(file) = &mut self.input.file {
+            file.purpose = key.into();
+        }
+        self
+    }
+
+    /// What a path field's chooser calls its extensions' filter
+    /// ("Enrolment files"; default: the extensions joined). After
+    /// [`Field::open_file`] or [`Field::save_file`]; nothing before.
+    pub fn filter_name(mut self, name: &str) -> Field {
+        if let Some(file) = &mut self.input.file {
+            file.filter_name = name.into();
+        }
         self
     }
 
@@ -537,6 +591,7 @@ impl Field {
             save: true,
             name: name.into(),
             extensions: extensions.iter().map(|e| e.to_string()).collect(),
+            ..FileInput::default()
         });
         self
     }
@@ -2051,6 +2106,28 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_field_chooses_a_folder_with_its_own_title_and_purpose() {
+        let f = Field::draft("node", "library", "Library", FieldKind::Text)
+            .open_folder()
+            .dialog_title("Choose the library folder")
+            .dialog_purpose("app.library");
+        assert_eq!(f.kind, Some(FieldKind::Path));
+        let file = f.input.file.as_ref().unwrap();
+        assert!(file.folder && !file.save);
+        assert_eq!(file.title, "Choose the library folder");
+        assert_eq!(file.purpose, "app.library");
+        let json = serde_json::to_value(&f.input.file).unwrap();
+        assert_eq!(json["folder"], true);
+        let f = Field::draft("node", "enrol", "Enrolment", FieldKind::Text)
+            .open_file(&["enrol"])
+            .filter_name("Enrolment files");
+        assert_eq!(f.input.file.unwrap().filter_name, "Enrolment files");
+        // Before the path kind, nothing to title.
+        let f = Field::draft("node", "x", "X", FieldKind::Text).dialog_title("T");
+        assert!(f.input.file.is_none());
+    }
     use serde_json::json;
 
     fn sample() -> Manifest {

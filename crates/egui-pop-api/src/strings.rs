@@ -577,11 +577,6 @@ pub const FILES_SELECTED_NOT_SHOWN: StrKey = StrKey::new(
     "egui-pop-files-selected-not-shown",
     "Selected: { $count } ({ $hidden } not shown)",
 );
-/// Choosing several, before anything is selected.
-pub const FILES_SELECTED_NONE: StrKey = StrKey::new(
-    "egui-pop-files-selected-none",
-    "Nothing selected: Enter or the button acts on the highlighted entry",
-);
 /// Why a folder is not selected, choosing several files.
 pub const FILES_SELECT_FOLDER: StrKey = StrKey::new(
     "egui-pop-files-select-folder",
@@ -592,16 +587,46 @@ pub const FILES_SELECT_ALL_NONE: StrKey = StrKey::new(
     "egui-pop-files-select-all-none",
     "No file is shown to select",
 );
-/// Choosing a folder: what selecting one means.
-pub const FILES_FOLDER_SELECTED: StrKey = StrKey::new(
-    "egui-pop-files-folder-selected",
-    "Selected: { $name }. The button chooses it, Enter goes into it",
+/// The primary button choosing several files, one or more selected.
+pub const FILES_OPEN_ONE_FILE: StrKey = StrKey::new("egui-pop-files-open-one-file", "Open 1 file");
+pub const FILES_OPEN_FILES: StrKey =
+    StrKey::new("egui-pop-files-open-files", "Open { $count } files");
+/// The primary button choosing a folder, named after the folder it takes.
+pub const FILES_CHOOSE_NAMED: StrKey =
+    StrKey::new("egui-pop-files-choose-named", "Choose “{ $name }”");
+/// The readout beside the buttons when the primary button opens a file.
+pub const FILES_READOUT_FILE: StrKey =
+    StrKey::new("egui-pop-files-readout-file", "File: { $name }");
+/// The readout when the primary button goes into a folder (opening files).
+pub const FILES_READOUT_ENTER: StrKey =
+    StrKey::new("egui-pop-files-readout-enter", "Goes into { $name }");
+/// The readout saving: the name, and the folder it is written in.
+pub const FILES_READOUT_SAVE: StrKey =
+    StrKey::new("egui-pop-files-readout-save", "{ $name } in { $folder }");
+/// Why the primary button is off: saving without a name.
+pub const FILES_NAME_NEEDED: StrKey =
+    StrKey::new("egui-pop-files-name-needed", "Type a name to save under");
+/// Why the primary button is off: opening, with nothing to open.
+pub const FILES_NOTHING_TO_OPEN: StrKey =
+    StrKey::new("egui-pop-files-nothing-to-open", "Nothing here to open");
+/// The list's empty states, each with a way out.
+pub const FILES_EMPTY_FOLDER: StrKey = StrKey::new("egui-pop-files-empty-folder", "Empty folder");
+pub const FILES_NO_SUBFOLDERS: StrKey =
+    StrKey::new("egui-pop-files-no-subfolders", "No folders in here");
+pub const FILES_NO_RESULTS: StrKey = StrKey::new("egui-pop-files-no-results", "No results");
+pub const FILES_NO_RESULTS_FOR: StrKey = StrKey::new(
+    "egui-pop-files-no-results-for",
+    "Nothing in this folder matches “{ $text }”",
 );
-/// Choosing a folder, before anything is selected.
-pub const FILES_FOLDER_SHOWN: StrKey = StrKey::new(
-    "egui-pop-files-folder-shown",
-    "Nothing selected: the button chooses the folder shown, { $name }",
+pub const FILES_NO_RESULTS_TYPE: StrKey = StrKey::new(
+    "egui-pop-files-no-results-type",
+    "No file of this type: { $filter }",
 );
+pub const FILES_CLEAR_FILTER: StrKey = StrKey::new("egui-pop-files-clear-filter", "Clear filter");
+pub const FILES_SHOW_ALL: StrKey = StrKey::new("egui-pop-files-show-all", "Show all files");
+pub const FILES_UNREADABLE: StrKey = StrKey::new("egui-pop-files-unreadable", "Cannot be read");
+pub const FILES_RETRY: StrKey = StrKey::new("egui-pop-files-retry", "Retry");
+pub const FILES_GO_UP: StrKey = StrKey::new("egui-pop-files-go-up", "Go up");
 /// The in-app picker's views, and the size of its thumbnails.
 pub const FILES_VIEW_LIST: StrKey = StrKey::new("egui-pop-files-view-list", "List");
 pub const FILES_VIEW_GRID: StrKey = StrKey::new("egui-pop-files-view-grid", "Grid");
@@ -1913,11 +1938,26 @@ pub const ALL: &[StrKey] = &[
     FILES_PREVIEW_RESIZE,
     FILES_SELECTED,
     FILES_SELECTED_NOT_SHOWN,
-    FILES_SELECTED_NONE,
     FILES_SELECT_FOLDER,
     FILES_SELECT_ALL_NONE,
-    FILES_FOLDER_SELECTED,
-    FILES_FOLDER_SHOWN,
+    FILES_OPEN_ONE_FILE,
+    FILES_OPEN_FILES,
+    FILES_CHOOSE_NAMED,
+    FILES_READOUT_FILE,
+    FILES_READOUT_ENTER,
+    FILES_READOUT_SAVE,
+    FILES_NAME_NEEDED,
+    FILES_NOTHING_TO_OPEN,
+    FILES_EMPTY_FOLDER,
+    FILES_NO_SUBFOLDERS,
+    FILES_NO_RESULTS,
+    FILES_NO_RESULTS_FOR,
+    FILES_NO_RESULTS_TYPE,
+    FILES_CLEAR_FILTER,
+    FILES_SHOW_ALL,
+    FILES_UNREADABLE,
+    FILES_RETRY,
+    FILES_GO_UP,
     FILES_PREVIEW_LOADING,
     FILES_PREVIEW_NONE,
     FILES_PREVIEW_FAILED,

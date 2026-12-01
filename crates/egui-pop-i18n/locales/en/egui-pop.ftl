@@ -1623,6 +1623,10 @@ egui-pop-files-bookmarks = Bookmarks
 
 egui-pop-files-camera = Camera
 
+egui-pop-files-choose-named = Choose “{ $name }”
+
+egui-pop-files-clear-filter = Clear filter
+
 egui-pop-files-column-modified = Modified
 
 egui-pop-files-column-name = Name
@@ -1665,6 +1669,8 @@ egui-pop-files-drop-nowhere = Nothing here takes files
 
 egui-pop-files-drop-refused = Cannot drop here
 
+egui-pop-files-empty-folder = Empty folder
+
 egui-pop-files-entries-of = Files in { $folder }
 
 egui-pop-files-exposure = Exposure
@@ -1687,11 +1693,9 @@ egui-pop-files-folder-opened = { $folder }, entries: { $count }
 
 egui-pop-files-folder-read-only = These files are read-only: no folder can be created here
 
-egui-pop-files-folder-selected = Selected: { $name }. The button chooses it, Enter goes into it
-
-egui-pop-files-folder-shown = Nothing selected: the button chooses the folder shown, { $name }
-
 egui-pop-files-folders-first = Folders first
+
+egui-pop-files-go-up = Go up
 
 egui-pop-files-group = Group files
 
@@ -1743,9 +1747,25 @@ egui-pop-files-music = Music
 
 egui-pop-files-name = File name, or a path
 
+egui-pop-files-name-needed = Type a name to save under
+
 egui-pop-files-new-folder = New folder
 
+egui-pop-files-no-results = No results
+
+egui-pop-files-no-results-for = Nothing in this folder matches “{ $text }”
+
+egui-pop-files-no-results-type = No file of this type: { $filter }
+
+egui-pop-files-no-subfolders = No folders in here
+
+egui-pop-files-nothing-to-open = Nothing here to open
+
 egui-pop-files-open = Open
+
+egui-pop-files-open-files = Open { $count } files
+
+egui-pop-files-open-one-file = Open 1 file
 
 egui-pop-files-pages = Pages
 
@@ -1773,6 +1793,12 @@ egui-pop-files-rating = Rating
 
 egui-pop-files-rating-value = { $stars } of 5
 
+egui-pop-files-readout-enter = Goes into { $name }
+
+egui-pop-files-readout-file = File: { $name }
+
+egui-pop-files-readout-save = { $name } in { $folder }
+
 egui-pop-files-recent = Recent
 
 egui-pop-files-rename-bookmark = Rename…
@@ -1785,6 +1811,8 @@ egui-pop-files-replace-no-dialogs = { $name } already exists, and no dialog can 
 
 egui-pop-files-replace-title = Replace { $name }?
 
+egui-pop-files-retry = Retry
+
 egui-pop-files-save = Save
 
 egui-pop-files-select-all-none = No file is shown to select
@@ -1793,9 +1821,9 @@ egui-pop-files-select-folder = { $name } is a folder: it is not selected with th
 
 egui-pop-files-selected = Selected: { $count }
 
-egui-pop-files-selected-none = Nothing selected: Enter or the button acts on the highlighted entry
-
 egui-pop-files-selected-not-shown = Selected: { $count } ({ $hidden } not shown)
+
+egui-pop-files-show-all = Show all files
 
 egui-pop-files-size = Size
 
@@ -1814,6 +1842,8 @@ egui-pop-files-thumbnail-size = Thumbnail size
 egui-pop-files-type = File type
 
 egui-pop-files-unbookmark = Remove the bookmark
+
+egui-pop-files-unreadable = Cannot be read
 
 egui-pop-files-videos = Videos
 

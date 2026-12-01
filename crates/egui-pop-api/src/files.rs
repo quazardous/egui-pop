@@ -144,7 +144,7 @@ use egui_pop_core::slider::Slider;
 use egui_pop_core::strings::{self, Arg, CANCEL};
 use egui_pop_core::theme::Tokens;
 use egui_pop_core::thumbnail::Band;
-use egui_pop_core::ui::UiPop as _;
+use egui_pop_core::ui::{Stock, Tone, UiPop as _};
 use egui_pop_core::widgets;
 use egui_pop_model::commands::{CommandSpec, Origin};
 use egui_pop_model::ids::{BlockId, CommandId, OwnerId, PluginId, SettingId, StepId};
@@ -1107,15 +1107,20 @@ impl Files {
     /// Draws the in-app picker of a choice started with
     /// [`Files::choose_inline`], if it has one; says whether it did.
     pub fn show_inline(&self, ui: &mut Ui, app: &AppHandle, id: u64) -> bool {
-        let Some((mut picker, answer)) = ({
+        let Some((mut picker, answer, title)) = ({
             let s = lock(&self.0);
-            s.open
-                .iter()
-                .find(|o| o.id == id)
-                .and_then(|o| o.picker.clone().map(|p| (p, o.answer.clone())))
+            s.open.iter().find(|o| o.id == id).and_then(|o| {
+                o.picker
+                    .clone()
+                    .map(|p| (p, o.answer.clone(), o.request.title.clone()))
+            })
         }) else {
             return false;
         };
+        // Inside another dialog, the choice's title heads its picker.
+        if !title.is_empty() {
+            ui.strong(title);
+        }
         load_view(app, &mut picker);
         let out = picker.show(ui, &places(app, self));
         keep_view(app, &picker);
@@ -3204,6 +3209,11 @@ pub struct FilePicker {
     groups: Arc<HashMap<PathBuf, FileGroup>>,
     /// The listing or its groups were still under way at the last look.
     loading: bool,
+    /// Why the folder could not be listed, at the last look.
+    list_error: Option<String>,
+    /// How many entries of the folder the type filter or the field hid, at
+    /// the last look.
+    filtered_out: usize,
     /// The entry to highlight and select once the listing has it (a column
     /// reached, the folder come from).
     reach_focus: Option<PathBuf>,
@@ -3215,6 +3225,34 @@ pub struct FilePicker {
     /// The application's options ([`FileRequest::choice`]), and their values.
     choices: Vec<FileChoice>,
     choice_values: ChoiceValues,
+}
+
+/// What the in-app picker's primary button does now ([`FilePicker::primary`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Primary {
+    /// Its label, a task: "Open", "Open 3 files", "Choose “Photos”", "Save".
+    pub label: String,
+    /// What it takes, shown beside it: a file's name, a count, a folder's
+    /// path, the name saved and its folder.
+    pub readout: Option<String>,
+    /// Why it is off (its tooltip); none: it is on.
+    pub off: Option<String>,
+}
+
+/// Why the in-app picker's list shows nothing ([`FilePicker::empty_state`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EmptyState {
+    /// The folder holds nothing (hidden files aside).
+    Empty,
+    /// Choosing a folder: the folder holds files, no folder.
+    NoFolders,
+    /// The field's filter matches nothing: its text.
+    NoResults(String),
+    /// The type filter hides every file: its name.
+    NoneOfType(String),
+    /// The folder cannot be listed: why.
+    Unreadable(String),
 }
 
 impl FilePicker {
@@ -3302,6 +3340,8 @@ impl FilePicker {
             lister: Arc::default(),
             groups: Arc::default(),
             loading: false,
+            list_error: None,
+            filtered_out: 0,
             reach_focus: None,
             fs,
             previews: None,
@@ -3538,6 +3578,8 @@ impl FilePicker {
         b.pump();
         self.groups = b.groups();
         self.loading = b.loading() || b.groups_pending();
+        self.list_error = b.error().map(ToString::to_string);
+        self.filtered_out = b.filtered_out_count();
         if self.loading
             && let Some(ctx) = &self.ctx
         {
@@ -4040,10 +4082,15 @@ impl FilePicker {
     }
 
     /// Ctrl+Enter, and the primary button: the folder (choosing a
-    /// folder), the selection, or what Enter would choose.
+    /// folder), the selection, the field's name (saving: a folder selected
+    /// does not turn Save into Open), or what Enter would choose.
     pub fn accept(&mut self) -> Option<PickerAnswer> {
         match self.kind {
             ChooseKind::Folder => Some(PickerAnswer::Chosen(vec![self.folder_choice()])),
+            ChooseKind::Save => {
+                self.error = None;
+                self.save()
+            }
             ChooseKind::OpenMany if !self.selected.is_empty() => Some(PickerAnswer::Chosen(
                 self.selected.iter().cloned().collect(),
             )),
@@ -4177,37 +4224,128 @@ impl FilePicker {
         }
     }
 
-    /// The line under the list, and what is announced when it changes: the
-    /// count of files selected, or what the folder selected means.
-    fn selection_line(&mut self) -> Option<String> {
+    /// What the primary button does now: its label, the readout of what it
+    /// takes (announced when it changes), and why it is off, when it is.
+    pub fn primary(&mut self) -> Primary {
+        let name_of = |p: &Path| folder_name(p);
         match self.kind {
-            ChooseKind::OpenMany => {
+            ChooseKind::Save => {
+                let label = self.say(&txt::FILES_SAVE, &[]);
+                if self.text.trim().is_empty() {
+                    return Primary {
+                        label,
+                        readout: None,
+                        off: Some(self.say(&txt::FILES_NAME_NEEDED, &[])),
+                    };
+                }
+                let p = self.typed_path();
+                let folder = p.parent().map(name_of).unwrap_or_default();
+                let readout = self.say(
+                    &txt::FILES_READOUT_SAVE,
+                    &[("name", &name_of(&p)), ("folder", &folder)],
+                );
+                Primary {
+                    label,
+                    readout: Some(readout),
+                    off: None,
+                }
+            }
+            ChooseKind::Folder => {
+                let choice = self.folder_choice();
+                Primary {
+                    label: self.say(&txt::FILES_CHOOSE_NAMED, &[("name", &name_of(&choice))]),
+                    readout: Some(choice.display().to_string()),
+                    off: None,
+                }
+            }
+            ChooseKind::OpenMany if !self.selected.is_empty() => {
                 let shown = self.visible();
                 let total = self.selected.len();
                 let paths: HashSet<&PathBuf> = shown.iter().map(|e| &e.path).collect();
                 let hidden = self.selected.iter().filter(|p| !paths.contains(p)).count();
                 let args = [("count", total.into()), ("hidden", hidden.into())];
-                Some(match (total, hidden) {
-                    (0, _) => self.say(&txt::FILES_SELECTED_NONE, &[]),
-                    (_, 0) => self.say_with(&txt::FILES_SELECTED, &args),
-                    _ => self.say_with(&txt::FILES_SELECTED_NOT_SHOWN, &args),
-                })
-            }
-            ChooseKind::Folder => {
-                let choice = self.folder_choice();
-                let name = choice.file_name().map_or_else(
-                    || choice.display().to_string(),
-                    |n| n.to_string_lossy().into_owned(),
-                );
-                let key = if choice == self.dir {
-                    &txt::FILES_FOLDER_SHOWN
+                let label = if total == 1 {
+                    self.say(&txt::FILES_OPEN_ONE_FILE, &[])
                 } else {
-                    &txt::FILES_FOLDER_SELECTED
+                    self.say_with(&txt::FILES_OPEN_FILES, &args)
                 };
-                Some(self.say(key, &[("name", &name)]))
+                let readout = if total == 1 && hidden == 0 {
+                    let name = self
+                        .selected
+                        .first()
+                        .map(|p| name_of(p))
+                        .unwrap_or_default();
+                    Some(self.say(&txt::FILES_READOUT_FILE, &[("name", &name)]))
+                } else if hidden == 0 {
+                    Some(self.say_with(&txt::FILES_SELECTED, &args))
+                } else {
+                    Some(self.say_with(&txt::FILES_SELECTED_NOT_SHOWN, &args))
+                };
+                Primary {
+                    label,
+                    readout,
+                    off: None,
+                }
             }
-            ChooseKind::Open | ChooseKind::Save => None,
+            // What Enter takes: a file, or a folder it goes into (as GTK).
+            ChooseKind::Open | ChooseKind::OpenMany => {
+                let label = self.say(&txt::FILES_OPEN, &[]);
+                let target = if self.is_path() {
+                    let p = self.typed_path();
+                    if self.fs.is_dir(&p) {
+                        Some((p, true))
+                    } else {
+                        self.fs.is_file(&p).then_some((p, false))
+                    }
+                } else {
+                    let shown = self.visible();
+                    shown
+                        .get(self.highlight)
+                        .map(|e| (e.path.clone(), e.is_dir))
+                };
+                match target {
+                    None => Primary {
+                        label,
+                        readout: None,
+                        off: Some(self.say(&txt::FILES_NOTHING_TO_OPEN, &[])),
+                    },
+                    Some((p, true)) => Primary {
+                        label,
+                        readout: Some(
+                            self.say(&txt::FILES_READOUT_ENTER, &[("name", &name_of(&p))]),
+                        ),
+                        off: None,
+                    },
+                    Some((p, false)) => Primary {
+                        label,
+                        readout: Some(
+                            self.say(&txt::FILES_READOUT_FILE, &[("name", &name_of(&p))]),
+                        ),
+                        off: None,
+                    },
+                }
+            }
         }
+    }
+
+    /// What the list says when it shows nothing, and the way out it offers.
+    pub fn empty_state(&self) -> EmptyState {
+        if let Some(reason) = &self.list_error {
+            return EmptyState::Unreadable(reason.clone());
+        }
+        if self.filtered_out > 0 && self.ranks() {
+            return EmptyState::NoResults(self.text.trim().to_string());
+        }
+        if self.filtered_out > 0
+            && self.kind != ChooseKind::Folder
+            && let Some(f) = self.filter()
+        {
+            return EmptyState::NoneOfType(f.name.clone());
+        }
+        if self.kind == ChooseKind::Folder && self.filtered_out > 0 {
+            return EmptyState::NoFolders;
+        }
+        EmptyState::Empty
     }
 
     /// The picker as the bridge shows it.
@@ -4767,9 +4905,10 @@ impl FilePicker {
             }
             self.said_dir = Some(self.dir.clone());
         }
-        let line = self.selection_line();
+        let primary = self.primary();
+        let line = primary.readout.clone();
         if let Some(line) = &line {
-            ui.label(line);
+            ui.label(egui::RichText::new(line).strong());
         }
         if self.said != line {
             // Not what it says on opening: that is no change.
@@ -4835,14 +4974,18 @@ impl FilePicker {
                 .on_hover_text(keys_tip(&self.preview_keys));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let verb = match self.kind {
-                    ChooseKind::Open | ChooseKind::OpenMany => &txt::FILES_OPEN,
-                    // What it does now: it goes into the folder selected.
-                    ChooseKind::Save if !self.selected.is_empty() => &txt::FILES_OPEN,
-                    ChooseKind::Save => &txt::FILES_SAVE,
-                    ChooseKind::Folder => &txt::PICKER_CHOOSE_FOLDER,
+                // The suggested action: the accent, a task for its label.
+                let on = primary.off.is_none();
+                let r = ui
+                    .scoped(Stock::Button, Tone::Accent, |ui| {
+                        ui.add_enabled(on, egui::Button::new(primary.label.as_str()))
+                    })
+                    .inner;
+                let r = match &primary.off {
+                    Some(why) => r.on_disabled_hover_text(why.as_str()),
+                    None => r,
                 };
-                if ui.button(strings::tr(ui.ctx(), verb)).clicked() {
+                if r.clicked() {
                     *answer = answer.take().or_else(|| self.accept());
                 }
                 if ui.button(strings::tr(ui.ctx(), &CANCEL)).clicked() {
@@ -4854,6 +4997,72 @@ impl FilePicker {
 }
 
 impl FilePicker {
+    /// The list's empty state, in the list: a heading, why, and the way out
+    /// (Clear filter, Show all files, Retry or Go up).
+    fn empty_view(&mut self, ui: &mut Ui) {
+        let t = Tokens::of(ui.ctx());
+        let state = self.empty_state();
+        let ctx = ui.ctx().clone();
+        let tr = |key: &strings::StrKey| strings::tr(&ctx, key);
+        ui.add_space(t.space.l);
+        ui.vertical_centered(|ui| {
+            let (heading, detail) = match &state {
+                EmptyState::Empty => (tr(&txt::FILES_EMPTY_FOLDER), None),
+                EmptyState::NoFolders => (tr(&txt::FILES_NO_SUBFOLDERS), None),
+                EmptyState::NoResults(text) => (
+                    tr(&txt::FILES_NO_RESULTS),
+                    Some(strings::tr_args(
+                        &ctx,
+                        &txt::FILES_NO_RESULTS_FOR,
+                        &[("text", text)],
+                    )),
+                ),
+                EmptyState::NoneOfType(filter) => (
+                    tr(&txt::FILES_NO_RESULTS),
+                    Some(strings::tr_args(
+                        &ctx,
+                        &txt::FILES_NO_RESULTS_TYPE,
+                        &[("filter", filter)],
+                    )),
+                ),
+                EmptyState::Unreadable(reason) => {
+                    (tr(&txt::FILES_UNREADABLE), Some(reason.clone()))
+                }
+            };
+            ui.label(egui::RichText::new(heading).strong());
+            if let Some(detail) = detail {
+                ui.weak(detail);
+            }
+            ui.add_space(t.space.s);
+            match &state {
+                EmptyState::NoResults(_) => {
+                    if ui.button(tr(&txt::FILES_CLEAR_FILTER)).clicked() {
+                        self.text.clear();
+                        self.text_changed();
+                        self.refocus = true;
+                    }
+                }
+                EmptyState::NoneOfType(_) => {
+                    if ui.button(tr(&txt::FILES_SHOW_ALL)).clicked() {
+                        self.set_filter(self.filters.len());
+                    }
+                }
+                EmptyState::Unreadable(_) => {
+                    ui.horizontal(|ui| {
+                        if ui.button(tr(&txt::FILES_RETRY)).clicked() {
+                            self.reload();
+                        }
+                        if self.dir.parent().is_some() && ui.button(tr(&txt::FILES_GO_UP)).clicked()
+                        {
+                            self.up();
+                        }
+                    });
+                }
+                EmptyState::Empty | EmptyState::NoFolders => {}
+            }
+        });
+    }
+
     /// Whether the entries are drawn as a grid: it needs the providers.
     fn grid_on(&self) -> bool {
         self.view == PickerView::Grid && self.previews.is_some()
@@ -6005,7 +6214,7 @@ impl browser::EntryDrawer for PickerDrawer<'_> {
     }
 
     fn empty(&mut self, ui: &mut Ui) {
-        ui.weak(strings::tr(ui.ctx(), &txt::NOTHING_MATCHES));
+        self.picker.empty_view(ui);
     }
 
     fn row_size(&self, ui: &Ui, width: f32) -> egui::Vec2 {
@@ -6680,7 +6889,7 @@ mod tests {
         assert_eq!(names_of(&p), ["b.png", "c.png"]);
         p.select_all().unwrap();
         assert_eq!(names_of(&p), ["a.png", "b.png", "c.png"]);
-        let line = p.selection_line().unwrap();
+        let line = p.primary().readout.unwrap();
         assert!(line.contains('3') && line.contains('2'), "{line}");
         // Another folder leaves the selection behind.
         p.text.clear();

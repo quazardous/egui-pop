@@ -885,8 +885,19 @@ impl Admin {
         let Some(files) = app.service(&FILES) else {
             return;
         };
-        let title = f.meta.title.as_str();
-        let mut request = if file.save {
+        let title = if file.title.is_empty() {
+            f.meta.title.as_str()
+        } else {
+            file.title.as_str()
+        };
+        let purpose = if file.purpose.is_empty() {
+            format!("egui_pop.admin.{key}")
+        } else {
+            file.purpose.clone()
+        };
+        let mut request = if file.folder {
+            FileRequest::folder(title)
+        } else if file.save {
             let name = std::path::Path::new(value)
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -895,13 +906,24 @@ impl Admin {
         } else {
             FileRequest::open(title)
         }
-        .purpose(&format!("egui_pop.admin.{key}"));
-        if let Some(dir) = std::path::Path::new(value).parent().filter(|d| d.is_dir()) {
+        .purpose(&purpose);
+        let value = std::path::Path::new(value);
+        let start = if file.folder && value.is_dir() {
+            Some(value)
+        } else {
+            value.parent().filter(|d| d.is_dir())
+        };
+        if let Some(dir) = start {
             request = request.directory(dir);
         }
-        if !file.extensions.is_empty() {
+        if !file.extensions.is_empty() && !file.folder {
             let exts: Vec<&str> = file.extensions.iter().map(String::as_str).collect();
-            request = request.filter(&exts.join(", "), &exts);
+            let name = if file.filter_name.is_empty() {
+                exts.join(", ")
+            } else {
+                file.filter_name.clone()
+            };
+            request = request.filter(&name, &exts);
         }
         let pending = files.choose(app, request);
         *lock(&self.browsing) = Some((key.to_string(), pending));

@@ -1588,15 +1588,17 @@ fn ctrl_and_shift_clicks_select_several_and_the_count_says_it() {
         &mut h,
         FileRequest::open_many("Many").directory(root.join("photos")),
     );
+    // Nothing selected: the button acts on the entry highlighted.
+    assert!(line(&h, "Goes into 2026"));
+    assert!(h.query_by_role_and_label(Role::Button, "Open").is_some());
+    // A click selects that one, named by the readout and counted by the verb.
+    click(&mut h, "a.png", Modifiers::NONE);
+    assert!(line(&h, "File: a.png"));
+    assert!(said(&h, "File: a.png"), "the readout is announced");
     assert!(
-        h.query_all_by_label_contains("Nothing selected")
-            .next()
+        h.query_by_role_and_label(Role::Button, "Open 1 file")
             .is_some()
     );
-    // A click selects that one.
-    click(&mut h, "a.png", Modifiers::NONE);
-    assert!(line(&h, "Selected: 1"));
-    assert!(said(&h, "Selected: 1"), "the count is announced");
     // Ctrl adds and takes away.
     click(&mut h, "c.txt", Modifiers::COMMAND);
     assert_eq!(selected(&h), ["a.png", "c.txt"]);
@@ -1763,14 +1765,21 @@ fn choosing_a_folder_says_what_selecting_means() {
     let mut h = harness(None);
     let p = choose(&mut h, FileRequest::folder("Folder").directory(&root));
     let name = root.file_name().unwrap().to_string_lossy().into_owned();
-    let shown = format!("Nothing selected: the button chooses the folder shown, {name}");
+    // Nothing selected: the button names the folder shown, the readout its path.
+    let shown = root.display().to_string();
+    let verb = format!("Choose “{name}”");
     assert!(line(&h, &shown));
-    const PHOTOS: &str = "Selected: photos. The button chooses it, Enter goes into it";
-    // A click selects, and the line says so; Ctrl+Space takes it back.
+    assert!(h.query_by_role_and_label(Role::Button, &verb).is_some());
+    let photos = root.join("photos").display().to_string();
+    // A click selects, and the button and readout say so; Ctrl+Space takes it back.
     click(&mut h, "photos", Modifiers::NONE);
     assert_eq!(selected(&h), ["photos"]);
-    assert!(line(&h, PHOTOS));
-    assert!(said(&h, PHOTOS), "what it says is announced");
+    assert!(line(&h, &photos));
+    assert!(said(&h, &photos), "what it takes is announced");
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Choose “photos”")
+            .is_some()
+    );
     press(&mut h, Key::Space, Modifiers::COMMAND);
     assert_eq!(selected(&h), Vec::<String>::new());
     assert!(line(&h, &shown));
@@ -1799,12 +1808,13 @@ fn saving_a_selected_folder_goes_in_and_the_name_stays() {
         &mut h,
         FileRequest::save("Save", "new.png").directory(&root),
     );
-    // Selected, the button says what it does; a file's name fills the field.
+    // Selected, the button stays Save (it never turns into Open); Enter
+    // goes into the folder; a file's name fills the field.
     click(&mut h, "photos", Modifiers::NONE);
-    assert!(h.query_by_role_and_label(Role::Button, "Save").is_none());
+    assert!(h.query_by_role_and_label(Role::Button, "Open").is_none());
+    assert!(h.query_by_role_and_label(Role::Button, "Save").is_some());
     assert_eq!(field(&h), "new.png");
-    h.get_by_role_and_label(Role::Button, "Open").click();
-    settle(&mut h);
+    press(&mut h, Key::Enter, Modifiers::NONE);
     assert_path(picker_state(&h, "dir").clone(), root.join("photos"));
     assert_eq!(field(&h), "new.png");
     assert!(h.query_by_role_and_label(Role::Button, "Save").is_some());
@@ -4308,7 +4318,7 @@ fn the_footer_stays_whole_at_every_size_and_scale() {
                 shell.contains_rect(at),
                 "{ppp} {window:?}: {at:?} in {shell:?}"
             );
-            let verb = if folder { "Choose this folder" } else { "Open" };
+            let verb = if folder { "Choose “empty”" } else { "Open" };
             for label in ["Cancel", verb] {
                 let button = h.get_by_role_and_label(Role::Button, label).rect();
                 assert!(
@@ -4569,4 +4579,170 @@ fn the_side_bar_lists_an_application_s_sections_and_their_folders() {
     assert!(ids.len() == 2 || ids[0] == "files.places", "{ids:?}");
     assert!(f.place_providers().unregister("test.import"));
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// The primary button names its task in each kind of choice, and the
+/// readout beside it says what it takes.
+#[test]
+fn the_primary_button_names_its_task_and_the_readout_what_it_takes() {
+    let root = tree("primary");
+    let mut h = saving_harness(None);
+    // Opening one file: Open, which goes into a highlighted folder (as GTK).
+    let p = choose(
+        &mut h,
+        FileRequest::open("Open an image").directory(root.join("photos")),
+    );
+    assert!(h.query_by_role_and_label(Role::Button, "Open").is_some());
+    assert!(h.query_all_by_label("Goes into 2026").next().is_some());
+    key(&mut h, Key::ArrowDown, Modifiers::NONE);
+    assert!(h.query_all_by_label("File: a.png").next().is_some());
+    h.get_by_role_and_label(Role::Button, "Open").click();
+    assert_eq!(
+        result(&mut h, &p),
+        Ok(Chosen::Paths(vec![root.join("photos/a.png")]))
+    );
+    // Opening several: the count is in the verb.
+    let p = choose(
+        &mut h,
+        FileRequest::open_many("Add images").directory(root.join("photos")),
+    );
+    h.get_by_label("a.png").click();
+    settle(&mut h);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Open 1 file")
+            .is_some()
+    );
+    assert!(h.query_all_by_label("File: a.png").next().is_some());
+    key(&mut h, Key::A, Modifiers::COMMAND);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Open 3 files")
+            .is_some()
+    );
+    assert!(h.query_all_by_label("Selected: 3").next().is_some());
+    h.get_by_role_and_label(Role::Button, "Open 3 files")
+        .click();
+    let Ok(Chosen::Paths(paths)) = result(&mut h, &p) else {
+        panic!("three files chosen");
+    };
+    assert_eq!(paths.len(), 3);
+    // Choosing a folder: the button names the folder it takes (a new app:
+    // photos is a recent place of this one now).
+    let mut h = saving_harness(None);
+    let p = choose(&mut h, FileRequest::folder("Folder").directory(&root));
+    let shown = root.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        h.query_by_role_and_label(Role::Button, &format!("Choose “{shown}”"))
+            .is_some()
+    );
+    h.get_by_label("photos").click();
+    settle(&mut h);
+    assert!(
+        h.query_all_by_label(&root.join("photos").display().to_string())
+            .next()
+            .is_some()
+    );
+    h.get_by_role_and_label(Role::Button, "Choose “photos”")
+        .click();
+    assert_eq!(
+        result(&mut h, &p),
+        Ok(Chosen::Paths(vec![root.join("photos")]))
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Saving, a folder selected leaves the button Save: it never turns into
+/// Open, and an empty name turns it off.
+#[test]
+fn save_stays_save_and_needs_a_name() {
+    let root = tree("save-stays");
+    let mut h = saving_harness(None);
+    let p = choose(
+        &mut h,
+        FileRequest::save("Export", "out.png").directory(&root),
+    );
+    let shown = root.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(h.query_by_label(&format!("out.png in {shown}")).is_some());
+    h.get_by_label("photos").click();
+    settle(&mut h);
+    assert!(h.query_by_role_and_label(Role::Button, "Open").is_none());
+    let save = h.get_by_role_and_label(Role::Button, "Save");
+    assert!(!save.accesskit_node().is_disabled());
+    // The button saves the name in the folder shown, not in the one selected.
+    save.click();
+    assert_eq!(
+        result(&mut h, &p),
+        Ok(Chosen::Paths(vec![root.join("out.png")]))
+    );
+    // No name: the button is off.
+    let _p = choose(&mut h, FileRequest::save("Export", "").directory(&root));
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Save")
+            .accesskit_node()
+            .is_disabled()
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A file system whose `/top/locked` cannot be listed.
+#[derive(Debug)]
+struct Locked(MemoryFs);
+
+impl FileSystem for Locked {
+    fn read_dir(&self, dir: &Path) -> std::io::Result<Vec<DirItem>> {
+        if dir.ends_with("locked") {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "denied",
+            ));
+        }
+        self.0.read_dir(dir)
+    }
+    fn metadata(&self, path: &Path) -> std::io::Result<Meta> {
+        self.0.metadata(path)
+    }
+    fn read(&self, path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
+        self.0.read(path, limit)
+    }
+}
+
+/// The list says why it is empty, in the list, each state with its way out.
+#[test]
+fn an_empty_list_says_why_and_offers_a_way_out() {
+    let fs: SharedFs = Arc::new(Locked(
+        MemoryFs::new()
+            .dir("/top")
+            .dir("/top/empty")
+            .dir("/top/locked")
+            .file("/top/a.txt", b"x".to_vec()),
+    ));
+    let mut h = saving_harness(Some(fs));
+    // An empty folder.
+    let _p = choose(&mut h, FileRequest::open("Open").directory("/top/empty"));
+    assert!(h.query_by_label("Empty folder").is_some());
+    assert!(h.query_by_label("Nothing matches.").is_none());
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    settle(&mut h);
+    // A filter that matches nothing, and Clear filter.
+    let _p = choose(&mut h, FileRequest::open("Open").directory("/top"));
+    type_in(&mut h, "zzz");
+    assert!(h.query_by_label("No results").is_some());
+    assert!(
+        h.query_by_label("Nothing in this folder matches “zzz”")
+            .is_some()
+    );
+    h.get_by_role_and_label(Role::Button, "Clear filter")
+        .click();
+    settle(&mut h);
+    assert!(h.query_by_label("a.txt").is_some());
+    assert!(h.query_by_label("No results").is_none());
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    settle(&mut h);
+    // A folder that cannot be read: why, Retry and Go up.
+    let _p = choose(&mut h, FileRequest::open("Open").directory("/top/locked"));
+    assert!(h.query_by_label("Cannot be read").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Retry").is_some());
+    h.get_by_role_and_label(Role::Button, "Go up").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Cannot be read").is_none());
+    assert!(h.query_by_label("a.txt").is_some());
 }
