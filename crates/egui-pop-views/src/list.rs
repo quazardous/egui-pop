@@ -353,7 +353,11 @@ impl<'a> ListView<'a> {
                             hovered = service.is_hovered(&item);
                         }
                     }
-                    let state = rows::state(selected, hovered, cursor);
+                    let state = rows::state(
+                        selected,
+                        hovered,
+                        cursor && egui_pop_core::focus::ring_shown(ui.ctx()),
+                    );
                     let icon = rows.icon(i);
                     let placed = item::Frame {
                         kit: visible.kit,

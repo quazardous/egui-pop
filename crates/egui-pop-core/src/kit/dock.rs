@@ -139,6 +139,18 @@ fn state(flags: PartState) -> State {
         .with(State::DISABLED, flags.contains(PartState::DISABLED))
 }
 
+/// egui_stack's flags with `FOCUSED` kept only while the focus is visible
+/// ([`focus::ring_shown`](crate::focus::ring_shown), the web's
+/// `:focus-visible`): a part focused by a click shows no focus look.
+/// `LEAF_FOCUSED`, the dock's leaf holding the keyboard, stays.
+fn seen(painter: &Painter, flags: PartState) -> PartState {
+    if crate::focus::ring_shown(painter.ctx()) {
+        flags
+    } else {
+        flags.with(PartState::FOCUSED, false)
+    }
+}
+
 /// A tool's state: a disabled tool is neither hovered nor pressed (egui
 /// says so of a disabled widget), and `selected` only when `selected`
 /// is kept (a toggle on, not a menu open: the toolbar frames what is on).
@@ -168,7 +180,7 @@ fn tool_state(flags: PartState, selected: bool) -> State {
 /// `radius` (those joining the tab bar stay square), then its glow (the
 /// state's ring). Nothing when the state has neither.
 fn paint_body(kit: &Kit, painter: &Painter, body: &TabBodyPaint<'_>) {
-    let flags = body.state;
+    let flags = seen(painter, body.state);
     let state = State::REST
         .with(State::HOVER, flags.contains(PartState::HOVERED))
         .with(
@@ -392,7 +404,7 @@ impl LayoutPainter for Kit {
         } else {
             Side::Left
         };
-        let grip = state(strip.grip_state);
+        let grip = state(seen(painter, strip.grip_state));
         let state = grip.with(
             State::SELECTED,
             grip.contains(State::SELECTED) || strip.shown == Shown::Over,
@@ -440,7 +452,7 @@ impl DockPainter for Kit {
             &Part {
                 rect: tab.rect,
                 room,
-                state: state(tab.state),
+                state: state(seen(painter, tab.state)),
                 label: Some(tab.title),
             },
         );
@@ -472,7 +484,7 @@ impl DockPainter for Kit {
                 }
             }
         };
-        let flags = separator.state;
+        let flags = seen(painter, separator.state);
         look.paint(
             &cx(painter),
             &Part {
@@ -569,6 +581,9 @@ impl DockPainter for Kit {
             return;
         }
         crate::focus::own_ring(painter.ctx(), boundary.id);
+        if !crate::focus::ring_shown(painter.ctx()) {
+            return;
+        }
         let focus = self.section_band.data.states.get(State::FOCUS);
         paint_ring(&cx(painter), boundary.rect, focus, Corners::All);
     }
@@ -586,7 +601,7 @@ impl DockPainter for Kit {
             return;
         }
         let look = &self.toolbar_button;
-        let state = tool_state(item.state, item.kind != ToolKind::Menu);
+        let state = tool_state(seen(painter, item.state), item.kind != ToolKind::Menu);
         look.paint(
             &cx,
             &Part {
@@ -625,7 +640,7 @@ impl DockPainter for Kit {
             crate::ring::own(ctx, more.id);
         }
         // Not framed while its menu is open: framed says "on".
-        let state = tool_state(more.state, false);
+        let state = tool_state(seen(painter, more.state), false);
         let look = &self.toolbar_button;
         look.paint(
             &cx(painter),
@@ -677,7 +692,7 @@ impl Kit {
             // The band shows its focus itself, as any kit part does.
             crate::ring::own(ctx, band.id);
         }
-        let state = state(band.state);
+        let state = state(seen(painter, band.state));
         let rect = band.rect;
         let data = &self.section_band.data;
         let gap = tokens.space.inline;
@@ -805,7 +820,7 @@ impl Kit {
     fn tool_menu_row(&self, painter: &Painter, item: &ToolItemPaint<'_>, on: bool) {
         let cx = cx(painter);
         let look = &self.menu_item;
-        let state = tool_state(item.state, false);
+        let state = tool_state(seen(painter, item.state), false);
         let disabled = state.contains(State::DISABLED);
         look.paint(
             &cx,

@@ -553,7 +553,7 @@ fn toggle(
         let state = State::REST
             .with(State::SELECTED, on)
             .with(State::HOVER, r.hovered() && !on)
-            .with(State::FOCUS, r.has_focus());
+            .with(State::FOCUS, egui_pop_core::focus::shows_ring(&r));
         if r.has_focus() {
             egui_pop_core::focus::own_ring(ui.ctx(), r.id);
         }

@@ -1083,6 +1083,8 @@ fn part(ui: &mut Ui, rect: Rect, id: Id, look: PartLook<'_>, label: &str) -> Res
         }
         if r.has_focus() {
             crate::focus::own_ring(ui.ctx(), r.id);
+        }
+        if crate::focus::shows_ring(&r) {
             ui.painter().rect_stroke(
                 sq,
                 radius,
@@ -1126,8 +1128,10 @@ fn attached_part(ui: &mut Ui, rect: Rect, id: Id, look: PartLook<'_>, label: &st
         };
         let radius = CornerRadius::same(b(State::REST).radius.round().clamp(0.0, 255.0) as u8);
         ui.painter().rect_filled(rect, radius, fill);
-        let stroke = if r.has_focus() {
+        if r.has_focus() {
             crate::focus::own_ring(ui.ctx(), r.id);
+        }
+        let stroke = if crate::focus::shows_ring(&r) {
             Stroke::new(2.0, t.focus_ring)
         } else {
             Stroke::new(1.0, kit.field.style(State::REST).border_color)

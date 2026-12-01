@@ -128,3 +128,91 @@ fn a_text_field_shows_its_focus_itself() {
         assert_eq!(rings(&h, stop.rect), 0);
     }
 }
+
+/// Where the grid-like container lies.
+const GRID: Rect = Rect::from_min_max(egui::pos2(20.0, 20.0), egui::pos2(140.0, 80.0));
+
+/// A grid-like container, as a thumbnail grid is: a click focuses it, the
+/// arrows move a cursor inside it and leave the focus where it is, and it
+/// draws its own ring only while the focus is visible.
+fn container(ui: &mut Ui) {
+    let id = Id::unique("container");
+    let rect = GRID;
+    let r = ui.interact(rect, id, Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Grid, true, "Grid"));
+    if r.clicked() {
+        r.request_focus();
+    }
+    if r.has_focus() {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        focus::own_ring(ui.ctx(), id);
+    }
+    if focus::shows_ring(&r) {
+        let ring = Tokens::of(ui.ctx()).focus_ring;
+        ui.painter().rect_stroke(
+            rect,
+            0.0,
+            egui::Stroke::new(2.0, ring),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// The `:focus-visible` rule: a click focuses with no ring, Tab and an arrow
+/// show it (the arrow without moving the focus), the next click hides it.
+/// The focus itself, and what AccessKit says of it, stay the same.
+#[test]
+fn the_ring_shows_on_keyboard_navigation_only() {
+    let mut h = page(container);
+    let rect = GRID;
+    let id = Id::unique("container");
+    let focused = |h: &Harness<'_>| h.ctx.memory(|m| m.focused());
+
+    click(&mut h, rect.center());
+    assert_eq!(focused(&h), Some(id), "a click focuses");
+    assert!(!focus::ring_shown(&h.ctx));
+    assert_eq!(rings(&h, rect), 0, "a click shows no ring");
+
+    let stop = walk::press(&mut h, walk::SHIFT_TAB).expect("a stop");
+    assert_eq!(stop.id, id, "the only stop keeps the focus");
+    assert!(focus::ring_shown(&h.ctx));
+    assert_eq!(rings(&h, rect), 1, "Tab shows the ring");
+
+    click(&mut h, rect.center());
+    assert_eq!(focused(&h), Some(id));
+    assert_eq!(rings(&h, rect), 0, "a click hides it");
+
+    h.key_press(egui::Key::ArrowDown);
+    let _ = h.run_ok();
+    assert_eq!(
+        focused(&h),
+        Some(id),
+        "an arrow leaves the focus where it is"
+    );
+    assert_eq!(rings(&h, rect), 1, "an arrow shows the ring");
+
+    click(&mut h, rect.center());
+    assert_eq!(focused(&h), Some(id), "the focus stays");
+    assert_eq!(rings(&h, rect), 0, "a click hides the ring again");
+}
+
+/// Without the focus plugin, nothing tracks the pointer and the keys: a
+/// widget drawing its own ring keeps drawing it whenever it has the focus.
+#[test]
+fn without_the_plugin_the_focus_always_shows() {
+    let mut h = themed(&ThemeSpec::default(), SIZE, container);
+    let _ = h.run_ok();
+    let rect = GRID;
+    click(&mut h, rect.center());
+    assert!(focus::ring_shown(&h.ctx));
+    assert_eq!(rings(&h, rect), 1);
+}

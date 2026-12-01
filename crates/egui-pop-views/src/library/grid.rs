@@ -1365,7 +1365,7 @@ impl<'a> ThumbGrid<'a> {
             ui,
             &egui_pop_core::kit::Kit::of(ui.ctx()),
             out.inner_rect,
-            response.has_focus(),
+            egui_pop_core::focus::shows_ring(&response),
         );
         // Zoom: Ctrl and the wheel over a grid.
         if grid && ui.rect_contains_pointer(out.inner_rect) {

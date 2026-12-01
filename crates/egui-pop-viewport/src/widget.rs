@@ -973,6 +973,8 @@ impl<'a> Viewport<'a> {
         }
         if response.has_focus() {
             egui_pop_core::focus::own_ring(&response.ctx, response.id);
+        }
+        if egui_pop_core::focus::shows_ring(&response) {
             Kit::of(ui.ctx()).viewport_focus.paint(
                 &KitCx {
                     painter: &painter,

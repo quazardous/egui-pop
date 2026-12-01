@@ -1124,7 +1124,11 @@ impl<'a, K: Key> TreeView<'a, K> {
                                     hovered = service.is_hovered(&item);
                                 }
                             }
-                            let row_state = rows::state(selected, hovered, cursor);
+                            let row_state = rows::state(
+                                selected,
+                                hovered,
+                                cursor && egui_pop_core::focus::ring_shown(ui.ctx()),
+                            );
                             let source = icon.as_ref().and_then(|f| f(&node));
                             let row_actions =
                                 item_actions.as_ref().map(|f| f(&node)).unwrap_or_default();

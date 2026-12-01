@@ -82,6 +82,29 @@ every page by keys alone.
 A pass with a real screen reader (Orca on Linux) is not run yet; it is
 planned.
 
+## The focus ring
+
+A focus ring shows only when the keyboard is in use, by the web's
+`:focus-visible` rule. Each window keeps one flag, with the focus plugin
+(`egui_pop_core::focus::install`):
+
+- **on** after a navigation key: Tab and Shift+Tab, the arrows, Home, End,
+  Page Up, Page Down, even when the focus stays where it is (an arrow
+  moving a grid's cursor), and when the focus moves without the pointer
+  (F6, a command's shortcut, a screen reader);
+- **off** at any press of the pointer.
+
+Every ring egui-pop draws follows it: the plugin's ring, and the focus look
+of its widgets (the kit's `focus` state through `State::from_response`),
+lists, tables, trees, the thumbnail grid, the file browser, the workbench's
+tabs, bars and docked parts, the graph, the viewport and its tools. Text
+inputs (fields, the editor, the terminal) show their focus however it came,
+as the web's do. A widget of your own asks `focus::shows_ring(&response)`
+before drawing its ring, and calls `focus::own_ring` whenever it has the
+focus. Only the ring's visibility changes: where the keyboard goes, and the
+focus AccessKit reports, stay the same. Without the plugin, the flag is
+always on.
+
 ## Tier
 
 From [API stability](stability.md): **Supported** ("Accessibility

@@ -375,7 +375,7 @@ impl ListItem {
         let state = State::REST
             .with(State::SELECTED, self.selected)
             .with(State::HOVER, hovered && !self.selected)
-            .with(State::FOCUS, response.has_focus())
+            .with(State::FOCUS, egui_pop_core::focus::shows_ring(&response))
             .with(
                 State::ACTIVE,
                 self.active || response.is_pointer_button_down_on(),
