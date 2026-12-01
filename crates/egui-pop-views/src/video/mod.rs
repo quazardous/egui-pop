@@ -634,12 +634,14 @@ impl<'a> Video<'a> {
                 egui_pop_core::focus::takes_keys(&ctx, response.id);
                 egui_pop_core::focus::own_ring(&ctx, response.id);
                 keys(ui, acts, clicked);
-                painter.rect_stroke(
-                    rect,
-                    0.0,
-                    ui.visuals().selection.stroke,
-                    egui::StrokeKind::Inside,
-                );
+                if egui_pop_core::focus::ring_shown(&ctx) {
+                    painter.rect_stroke(
+                        rect,
+                        0.0,
+                        ui.visuals().selection.stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                }
             }
             response
         })

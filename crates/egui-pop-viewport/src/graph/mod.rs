@@ -1788,7 +1788,12 @@ impl Cx<'_, '_, '_> {
         }
     }
 
+    /// The focus ring around a part, only while the focus is visible
+    /// ([`egui_pop_core::focus::ring_shown`]).
     fn ring(&self, painter: &egui::Painter, r: Rect) {
+        if !egui_pop_core::focus::ring_shown(&self.ctx) {
+            return;
+        }
         painter.rect_stroke(
             r.expand(3.0 / self.zoom),
             CornerRadius::same(7),
@@ -2306,7 +2311,7 @@ impl Cx<'_, '_, '_> {
             return;
         }
         egui_pop_core::focus::own_ring(&resp.ctx, resp.id);
-        if let Some(l) = line {
+        if let Some(l) = line.filter(|_| egui_pop_core::focus::ring_shown(&resp.ctx)) {
             painter.add(egui::Shape::line(
                 l,
                 Stroke::new(self.wire_width() * 2.5, self.t.focus),
@@ -2504,11 +2509,13 @@ impl Cx<'_, '_, '_> {
             }
             if pr.has_focus() {
                 egui_pop_core::focus::own_ring(&pr.ctx, pr.id);
-                painter.circle_stroke(
-                    at,
-                    PORT_R + 4.0,
-                    Stroke::new(2.0 / self.zoom.max(0.25), self.t.focus),
-                );
+                if egui_pop_core::focus::ring_shown(&pr.ctx) {
+                    painter.circle_stroke(
+                        at,
+                        PORT_R + 4.0,
+                        Stroke::new(2.0 / self.zoom.max(0.25), self.t.focus),
+                    );
+                }
                 lock_keys(ui, pid, true);
                 self.port_keys(ui, i, &order, o, &pref, side);
             }

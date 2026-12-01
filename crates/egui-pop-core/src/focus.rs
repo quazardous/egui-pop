@@ -29,6 +29,18 @@
 //!
 //! A [`region`] is a scope F6 goes to, see [`regions`](crate::regions).
 //!
+//! # A focus you can see, from the keyboard only
+//!
+//! egui-pop rings the focus by the web's `:focus-visible` rule: each window
+//! keeps one flag, turned on by a navigation key (Tab and Shift+Tab, the
+//! arrows, Home, End, Page Up, Page Down) or a focus moved without the
+//! pointer (F6, a shortcut, a screen reader), and off by any press of the
+//! pointer. Every focus ring egui-pop draws (the plugin's, and the focus look
+//! of its widgets, views, grids, panels and the kit's `focus` state) shows
+//! only while it is on ([`ring_shown`], [`shows_ring`]); text inputs show
+//! their focus however it came. Where the keyboard goes, and the focus
+//! AccessKit reports, never change with it.
+//!
 //! # Escape, in order
 //!
 //! With the focus plugin [`install`]ed, one press of Escape goes to the
@@ -637,12 +649,26 @@ pub fn own_ring(ctx: &Context, id: Id) {
     crate::ring::own(ctx, id);
 }
 
-/// Whether the keyboard moved the focus to the widget holding it now (Tab, an
-/// arrow, a command, a screen reader), rather than the pointer: the focus plugin
-/// then rings it. A widget with a focus look of its own may keep that look for
-/// this case, as the web's `:focus-visible` does.
+/// Whether the focus is visible (the web's `:focus-visible`): a navigation
+/// key (Tab, Shift+Tab, an arrow, Home, End, Page Up, Page Down) was pressed,
+/// or the focus moved without the pointer (F6, a command, a screen reader),
+/// since the last press of the pointer. The focus plugin then rings the
+/// focused widget, and a widget drawing its own focus ring draws it only while
+/// this holds ([`shows_ring`]). One flag per window.
+///
+/// Only the ring's visibility follows it: where the keyboard goes, and the
+/// focus AccessKit reports, do not change. Without the focus plugin
+/// [`install`]ed this is always true, as before the rule.
 pub fn ring_shown(ctx: &Context) -> bool {
-    crate::ring::visible(ctx)
+    let installed = lock(&shared::<State>(ctx, "core.focus")).installed;
+    !installed || crate::ring::visible(ctx)
+}
+
+/// Whether a widget draws its focus ring now: it has the focus, and the focus
+/// is visible ([`ring_shown`]). A widget showing its own focus still calls
+/// [`own_ring`] whenever it has the focus, ring drawn or not.
+pub fn shows_ring(r: &egui::Response) -> bool {
+    r.has_focus() && ring_shown(&r.ctx)
 }
 
 /// Says that a widget reads Page Up, Page Down, Home or End while focused (call
@@ -808,6 +834,7 @@ impl egui::plugin::Plugin for FocusPlugin {
         leave_text_input(ui.ctx());
         escape_gesture(ui.ctx());
         crate::stay::begin_pass(ui.ctx());
+        crate::ring::begin_pass(ui.ctx());
         crate::reveal::begin_pass(ui.ctx());
         crate::place::begin_pass(ui.ctx());
         crate::roving::begin_pass(ui.ctx());

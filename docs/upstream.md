@@ -334,8 +334,10 @@ limit.
   included.
 - **Upstream**: not filed yet.
 - **Workaround**: the focus plugin rings the focused widget at the end of the
-  pass when the keyboard put the focus there, unless the widget says it shows
-  its own (`crates/egui-pop-core/src/ring.rs`, `focus::own_ring`).
+  pass while the focus is visible (the web's `:focus-visible`: on after a
+  navigation key, off at a press of the pointer), unless the widget says it
+  shows its own (`crates/egui-pop-core/src/ring.rs`, `focus::own_ring`); a
+  widget drawing its own ring follows the same flag (`focus::shows_ring`).
 - **Remove when**: egui draws a focus indicator of its own, for the keyboard's
   focus only.
 

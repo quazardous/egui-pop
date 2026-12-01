@@ -132,7 +132,7 @@ impl TagChip {
             let state = State::REST
                 .with(State::SELECTED, self.selected)
                 .with(State::HOVER, response.hovered() && !self.selected)
-                .with(State::FOCUS, response.has_focus());
+                .with(State::FOCUS, egui_pop_core::focus::shows_ring(&response));
             if response.has_focus() {
                 egui_pop_core::focus::own_ring(ui.ctx(), response.id);
             }

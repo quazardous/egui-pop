@@ -1509,7 +1509,7 @@ impl<'a> Timeline<'a> {
         }
         if ui.is_rect_visible(rect) {
             paint_over(&painter, &tk, state, rect, lane, ruler_rect, &font, &ctx);
-            if response.has_focus() {
+            if egui_pop_core::focus::shows_ring(&response) {
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, tk.focus), StrokeKind::Inside);
             }
         }

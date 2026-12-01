@@ -1020,6 +1020,8 @@ fn paint(
     }
     if response.has_focus() {
         egui_pop_core::focus::own_ring(&response.ctx, response.id);
+    }
+    if egui_pop_core::focus::shows_ring(&response) {
         painter.rect_stroke(
             rect,
             radius,

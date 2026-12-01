@@ -99,15 +99,21 @@ impl State {
     ///
     /// A focused widget whose state comes from here shows its focus by the
     /// kit, so the focus plugin paints no ring of its own around it
-    /// ([`focus::own_ring`](crate::focus::own_ring)).
+    /// ([`focus::own_ring`](crate::focus::own_ring)). `FOCUS` is set only
+    /// while the focus is visible ([`focus::ring_shown`](crate::focus::ring_shown),
+    /// the web's `:focus-visible`): a click focuses without the focus look,
+    /// except in a text field, which shows its focus however it came.
     pub fn from_response(r: &Response) -> State {
         if r.has_focus() {
             crate::ring::own(&r.ctx, r.id);
         }
+        let focus = r.has_focus()
+            && (crate::focus::ring_shown(&r.ctx)
+                || egui::TextEdit::load_state(&r.ctx, r.id).is_some());
         State::REST
             .with(State::HOVER, r.hovered())
             .with(State::ACTIVE, r.is_pointer_button_down_on())
-            .with(State::FOCUS, r.has_focus())
+            .with(State::FOCUS, focus)
             .with(State::DISABLED, !r.enabled())
     }
 

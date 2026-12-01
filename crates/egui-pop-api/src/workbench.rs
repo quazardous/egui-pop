@@ -5114,7 +5114,11 @@ impl LayoutPainter for ShellPainter<'_> {
         let state = State::REST
             .with(State::HOVER, flags.contains(PartState::HOVERED))
             .with(State::ACTIVE, flags.contains(PartState::PRESSED))
-            .with(State::FOCUS, flags.contains(PartState::FOCUSED))
+            .with(
+                State::FOCUS,
+                flags.contains(PartState::FOCUSED)
+                    && egui_pop_core::focus::ring_shown(painter.ctx()),
+            )
             .with(State::SELECTED, self.open.contains(&area));
         self.kit.paint_area_strip(painter, strip.rect, state, inner);
     }
@@ -5489,7 +5493,7 @@ fn strip_icon(
     let state = State::REST
         .with(State::HOVER, r.hovered() && !visible)
         .with(State::ACTIVE, r.is_pointer_button_down_on())
-        .with(State::FOCUS, r.has_focus())
+        .with(State::FOCUS, egui_pop_core::focus::shows_ring(&r))
         .with(State::SELECTED, visible);
     if r.has_focus() {
         egui_pop_core::focus::own_ring(&r.ctx, r.id);

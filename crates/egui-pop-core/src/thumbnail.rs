@@ -138,7 +138,7 @@ impl Widget for Thumbnail {
         let state = State::REST
             .with(State::SELECTED, self.selected)
             .with(State::HOVER, response.hovered() && !self.selected)
-            .with(State::FOCUS, response.has_focus());
+            .with(State::FOCUS, crate::focus::shows_ring(&response));
         if response.has_focus() {
             crate::focus::own_ring(ui.ctx(), response.id);
         }

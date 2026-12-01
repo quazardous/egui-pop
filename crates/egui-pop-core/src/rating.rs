@@ -322,8 +322,10 @@ impl RatingStars {
                 );
             }
             if focusable && response.has_focus() {
-                let t = Tokens::of(ui.ctx());
                 crate::focus::own_ring(ui.ctx(), response.id);
+            }
+            if focusable && crate::focus::shows_ring(&response) {
+                let t = Tokens::of(ui.ctx());
                 painter.rect_stroke(
                     rect.expand(1.0),
                     t.radius.widget,

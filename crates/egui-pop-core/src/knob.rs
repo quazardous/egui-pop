@@ -810,7 +810,7 @@ fn paint(ui: &Ui, layout: &Layout, response: &Response, spec: &Spec, v: f64, end
         };
         paint_arcs(&painter, centre, r, width, &colours, spec, v);
     }
-    if response.has_focus() {
+    if crate::focus::shows_ring(response) {
         let ring = kit.slider.style(state.with(State::FOCUS, true));
         let color = if ring.ring_width > 0.0 {
             ring.ring_color

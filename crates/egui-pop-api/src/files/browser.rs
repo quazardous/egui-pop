@@ -1264,6 +1264,9 @@ impl PlainDrawer<'_> {
             return;
         }
         egui_pop_core::focus::own_ring(ui.ctx(), r.id);
+        if !egui_pop_core::focus::ring_shown(ui.ctx()) {
+            return;
+        }
         let t = Tokens::of(ui.ctx());
         ui.painter().rect_stroke(
             r.rect,

@@ -7,15 +7,26 @@
 //! the part of it that is shown (a ring never spills out of the area that
 //! clips the widget).
 //!
-//! Only when the keyboard put the focus there (Tab, an arrow, F6, a command,
-//! a screen reader): a click focuses without a ring, as GTK's and Qt's focus
-//! flags and the web's `:focus-visible` have it. The ring stays while the
-//! focus does, and goes at the next press of the pointer.
+//! Only while the focus is *visible*, the web's `:focus-visible` rule, as
+//! GTK's and Qt's focus flags have it too. Each window keeps one flag:
+//!
+//! - it turns **on** at a press of a navigation key (Tab and Shift+Tab, the
+//!   arrows, Home, End, Page Up, Page Down), even when the focus stays where
+//!   it is (an arrow moving a grid's cursor), and when the focus moves with
+//!   no pointer lately (F6, a command or its shortcut, a screen reader);
+//! - it turns **off** at any press of the pointer.
+//!
+//! So a click focuses without a ring, and the ring goes at the next press of
+//! the pointer. The flag changes only what is drawn: where the keyboard goes,
+//! and the focus AccessKit reports, stay the same.
 //!
 //! A widget that shows its focus itself (egui-pop's sliders, fields, views,
 //! the graph, the viewport) says so with [`own_ring`](crate::focus::own_ring)
-//! each pass, and gets none. egui's text fields show theirs and are left
-//! alone too.
+//! each pass, and gets none; it draws its own ring only while
+//! [`ring_shown`](crate::focus::ring_shown) says so (a kit state from
+//! [`State::from_response`](crate::kit::State::from_response) does it for
+//! it). egui's text fields show theirs on a click too, as the web's do, and
+//! are left alone.
 
 use egui::{Context, CornerRadius, Id, Stroke, StrokeKind};
 
@@ -29,8 +40,11 @@ const WIDTH: f32 = 2.0;
 struct Ring {
     /// The widget holding the focus when last looked at.
     seen: Option<Id>,
-    /// Whether the keyboard moved the focus there.
+    /// Whether the focus is visible: a navigation key pressed, or the focus
+    /// moved without the pointer, since the last press of the pointer.
     visible: bool,
+    /// Whether a navigation key was pressed this pass.
+    key: bool,
     /// The widgets that said this pass that they show their focus.
     own: Vec<Id>,
 }
@@ -44,12 +58,50 @@ pub(crate) fn own(ctx: &Context, id: Id) {
     lock(&ring(ctx)).own.push(id);
 }
 
-/// Whether the keyboard moved the focus to where it is now, so that a ring
-/// shows.
+/// Whether the focus is visible where it is now, so that a ring shows: a
+/// navigation key this pass, or the flag on and the focus still where the
+/// last pass left it (a focus a click moved shows none, even on a pass the
+/// flag is still on).
 pub(crate) fn visible(ctx: &Context) -> bool {
     let st = ring(ctx);
     let s = lock(&st);
-    s.visible && s.seen.is_some() && s.seen == ctx.memory(|m| m.focused())
+    let focused = ctx.memory(|m| m.focused());
+    s.visible && focused.is_some() && (s.key || s.seen == focused)
+}
+
+/// The keys that make the focus visible: those that move it, or move a
+/// cursor inside the focused widget.
+const NAVIGATION: [egui::Key; 9] = [
+    egui::Key::Tab,
+    egui::Key::ArrowUp,
+    egui::Key::ArrowDown,
+    egui::Key::ArrowLeft,
+    egui::Key::ArrowRight,
+    egui::Key::Home,
+    egui::Key::End,
+    egui::Key::PageUp,
+    egui::Key::PageDown,
+];
+
+/// Runs at the start of each pass, before widgets read the input (and before
+/// a shortcut could consume a key): a press of the pointer hides the ring, a
+/// navigation key shows it, both from this pass on.
+pub(crate) fn begin_pass(ctx: &Context) {
+    let (pointer, key) = ctx.input(|i| {
+        let key = i.events.iter().any(|e| {
+            matches!(e, egui::Event::Key { key, pressed: true, .. } if NAVIGATION.contains(key))
+        });
+        (i.pointer.any_pressed(), key)
+    });
+    let st = ring(ctx);
+    let mut s = lock(&st);
+    s.key = key;
+    if pointer {
+        s.visible = false;
+    }
+    if key {
+        s.visible = true;
+    }
 }
 
 /// Runs at the end of each pass, once every widget is drawn.
@@ -62,7 +114,7 @@ pub(crate) fn end_pass(ctx: &Context) {
     }
     let focused = ctx.memory(|m| m.focused());
     if std::mem::replace(&mut s.seen, focused) != focused {
-        s.visible = focused.is_some() && !crate::reveal::pointer_lately(ctx);
+        s.visible = focused.is_some() && (s.key || !crate::reveal::pointer_lately(ctx));
     }
     let Some(id) = focused.filter(|_| s.visible) else {
         return;

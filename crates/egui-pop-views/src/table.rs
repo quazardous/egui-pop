@@ -1136,7 +1136,11 @@ impl<K: Key> TableDelegate for Delegate<'_, K> {
         if cursor {
             self.cursor_row = Some(r.id);
         }
-        let state = rows::state(selected, r.hovered(), cursor);
+        let state = rows::state(
+            selected,
+            r.hovered(),
+            cursor && egui_pop_core::focus::ring_shown(&r.ctx),
+        );
         if row % 2 == 1 && !selected {
             self.kit.table_stripe.paint(
                 &KitCx {
