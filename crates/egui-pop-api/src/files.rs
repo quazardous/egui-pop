@@ -2968,11 +2968,14 @@ fn crumbs_of(dir: &Path) -> Vec<Crumb> {
 }
 
 /// A root as a person reads it: Windows' verbatim prefixes (`\\?\C:\`, which
-/// `canonicalize` gives) are written as the drive or share they stand for.
+/// `canonicalize` gives) are written as the drive or share they stand for; a
+/// root without a drive (a [`fs::MemoryFs`]'s, as `/demo`) is `/` on every
+/// system.
 fn root_name(root: &Path) -> String {
     use std::path::{Component, Prefix};
     let sep = std::path::MAIN_SEPARATOR;
     match root.components().next() {
+        Some(Component::RootDir) => "/".into(),
         Some(Component::Prefix(prefix)) => match prefix.kind() {
             Prefix::VerbatimDisk(drive) => format!("{}:{sep}", char::from(drive)),
             Prefix::VerbatimUNC(server, share) => format!(
@@ -2984,6 +2987,29 @@ fn root_name(root: &Path) -> String {
         },
         _ => root.display().to_string(),
     }
+}
+
+/// A path as a person reads it. One without a drive (a [`fs::MemoryFs`]'s, as
+/// `/demo/Photos`) is written with `/` on every system, as it was given:
+/// Windows would join its parts with `\`. Any other is the system's.
+fn path_text(path: &Path) -> String {
+    use std::path::Component;
+    if matches!(path.components().next(), Some(Component::Prefix(_))) {
+        return path.display().to_string();
+    }
+    let mut out = String::new();
+    for c in path.components() {
+        match c {
+            Component::RootDir => out.push('/'),
+            c => {
+                if !out.is_empty() && !out.ends_with('/') {
+                    out.push('/');
+                }
+                out.push_str(&c.as_os_str().to_string_lossy());
+            }
+        }
+    }
+    out
 }
 
 /// The first crumb shown, given each one's width: all of them when they fit,
@@ -4254,7 +4280,7 @@ impl FilePicker {
                 let choice = self.folder_choice();
                 Primary {
                     label: self.say(&txt::FILES_CHOOSE_NAMED, &[("name", &name_of(&choice))]),
-                    readout: Some(choice.display().to_string()),
+                    readout: Some(path_text(&choice)),
                     off: None,
                 }
             }
@@ -6419,8 +6445,8 @@ mod tests {
                 .map(|c| c.name)
                 .collect()
         };
-        // Rebuilt with the platform's separator: `\` on Windows.
-        let root = std::path::MAIN_SEPARATOR_STR;
+        // A root without a drive reads `/` on every system.
+        let root = "/";
         assert_eq!(names("/home/me/photos"), [root, "home", "me", "photos"]);
         assert_eq!(names("/"), [root]);
         assert_eq!(names("/home/me/../you/./a/"), [root, "home", "you", "a"]);
@@ -6434,6 +6460,15 @@ mod tests {
         let crumbs = crumbs_of(Path::new("/home/me"));
         assert_eq!(crumbs[1].path, Path::new("/home"));
         assert_eq!(without_dots(Path::new("../a/./b/..")), Path::new("../a"));
+    }
+
+    #[test]
+    fn a_path_without_a_drive_reads_the_same_on_every_system() {
+        let p = Path::new("/demo").join("Photos").join("2026");
+        assert_eq!(path_text(&p), "/demo/Photos/2026");
+        assert_eq!(path_text(Path::new("/")), "/");
+        #[cfg(windows)]
+        assert_eq!(path_text(Path::new(r"C:\Users\me")), r"C:\Users\me");
     }
 
     #[test]

@@ -17,6 +17,7 @@ mod window_drop;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_pop::api::dialogs::ButtonOrder;
 use egui_pop::model::ids::StoryId;
 use egui_pop::theme::{BUILT_IN_THEMES, Density, POP_THEMES, Tokens};
 use egui_pop_gallery::{Gallery, Options, PAGES};
@@ -52,6 +53,9 @@ fn harness_from(
             // Motion moves only when a test says: the same frames on
             // every run.
             egui_pop::core::motion::freeze(&cc.egui_ctx, 0.0);
+            // The dialogs' buttons in one order on every platform (Windows
+            // and KDE put the primary one first): the same pictures.
+            ButtonOrder::pin(&cc.egui_ctx, ButtonOrder::PrimaryLast);
             veiled(Gallery::from_creation_context(cc, options).expect("the gallery builds"))
         })
 }
@@ -4510,6 +4514,20 @@ fn the_files_page_selects_several_and_says_what_a_folder_selected_means() {
     settle_picker(&mut h);
     h.key_press(Key::Escape);
     settle_picker(&mut h);
+    // The demo folder from memory, at the same path on every system: the
+    // readout under the list shows it whole.
+    {
+        use egui_pop_gallery::pages::files::{MEMORY_ROOT, demo_memory_folder_at};
+        let files = h
+            .state()
+            .app
+            .handle()
+            .service(&egui_pop::api::files::FILES)
+            .expect("the files service");
+        files.set_file_system(std::sync::Arc::new(demo_memory_folder_at(
+            std::path::Path::new(MEMORY_ROOT),
+        )));
+    }
     h.get_by_label("Choose a folder…").click();
     settle_picker(&mut h);
     h.get_by_role_and_label(Role::ListBoxOption, "Photos")
@@ -7996,6 +8014,9 @@ fn sized_window(
         .shared_wgpu()
         .build_eframe(move |cc| {
             egui_pop::core::motion::freeze(&cc.egui_ctx, 0.0);
+            // The dialogs' buttons in one order on every platform (Windows
+            // and KDE put the primary one first): the same pictures.
+            ButtonOrder::pin(&cc.egui_ctx, ButtonOrder::PrimaryLast);
             veiled(Gallery::from_creation_context(cc, options).expect("the gallery builds"))
         });
     // The viewport page's tiles come from worker threads, each asking a
@@ -8699,6 +8720,9 @@ fn the_page_list_folds_its_groups_and_remembers() {
             .build_eframe(move |cc| {
                 cc.egui_ctx.memory_mut(|m| m.data = data);
                 egui_pop::core::motion::freeze(&cc.egui_ctx, 0.0);
+                // The dialogs' buttons in one order on every platform (Windows
+                // and KDE put the primary one first): the same pictures.
+                ButtonOrder::pin(&cc.egui_ctx, ButtonOrder::PrimaryLast);
                 Gallery::from_creation_context(cc, options).expect("the gallery builds")
             });
         h.run();

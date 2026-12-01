@@ -264,8 +264,8 @@ pub struct Confirm {
     /// The Cancel button's text: "Cancel", translated, when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub cancel: String,
-    /// The buttons' order: the platform's ([`ButtonOrder::platform`])
-    /// unless given.
+    /// The buttons' order: the context's ([`ButtonOrder::of`], the
+    /// platform's unless pinned) unless given.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order: Option<ButtonOrder>,
 }
@@ -305,6 +305,9 @@ impl Secondary {
     }
 }
 
+/// Where [`ButtonOrder::pin`] keeps a context's order.
+const PINNED_ORDER: &str = "egui_pop.dialogs.button_order";
+
 /// The order of a dialog's buttons along its footer, as the platform
 /// has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -325,6 +328,21 @@ impl ButtonOrder {
     pub fn platform() -> Self {
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         Self::for_platform(cfg!(windows), &desktop)
+    }
+
+    /// Gives every dialog drawn in `ctx` this order, unless its own says
+    /// ([`Confirm::order`]), in place of [`ButtonOrder::platform`]: a
+    /// test's, so that its pictures and its keyboard walks are the same
+    /// on every platform.
+    pub fn pin(ctx: &egui::Context, order: ButtonOrder) {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(PINNED_ORDER), order));
+    }
+
+    /// The order of the dialogs drawn in `ctx`: the one [pinned](ButtonOrder::pin)
+    /// there, else the platform's.
+    pub fn of(ctx: &egui::Context) -> Self {
+        ctx.data(|d| d.get_temp(egui::Id::unique(PINNED_ORDER)))
+            .unwrap_or_else(Self::platform)
     }
 
     /// The order on Windows (`windows`) or on a desktop
@@ -2256,7 +2274,12 @@ fn custom_body(
                 values: values.clone(),
             });
         }
-    } else if let Some(a) = footer(ui, Buttons::two(&c.verb, c.danger), focus_button, None) {
+    } else if let Some(a) = footer(
+        ui,
+        Buttons::two(ui.ctx(), &c.verb, c.danger),
+        focus_button,
+        None,
+    ) {
         answer = Some(match a {
             Answer::Accept { .. } => Answer::Accept {
                 values: values.clone(),
@@ -2335,7 +2358,7 @@ fn body(ui: &mut Ui, app: &AppHandle, o: &mut Open, header: Header<'_>) -> Optio
                 danger,
                 secondary: c.secondary.as_ref().map(|s| (s.verb.as_str(), s.danger)),
                 cancel: &c.cancel,
-                order: c.order.unwrap_or_else(ButtonOrder::platform),
+                order: c.order.unwrap_or_else(|| ButtonOrder::of(ui.ctx())),
             };
             let copy = c.copy.then(|| (c.copy_text(), &mut o.copied_at));
             if let Some(a) = footer(ui, buttons, first, copy) {
@@ -2497,7 +2520,7 @@ fn body(ui: &mut Ui, app: &AppHandle, o: &mut Open, header: Header<'_>) -> Optio
                 files.show_inline(ui, app, id);
             }
             let verb = f.verb.clone();
-            if let Some(a) = footer(ui, Buttons::two(&verb, false), false, None) {
+            if let Some(a) = footer(ui, Buttons::two(ui.ctx(), &verb, false), false, None) {
                 answer = Some(match a {
                     Answer::Accept { .. } => Answer::Accept {
                         values: values_of(&f.fields),
@@ -2837,14 +2860,15 @@ struct Buttons<'a> {
 }
 
 impl<'a> Buttons<'a> {
-    /// The primary button and Cancel, in the platform's order.
-    fn two(verb: &'a str, danger: bool) -> Self {
+    /// The primary button and Cancel, in `ctx`'s order
+    /// ([`ButtonOrder::of`]).
+    fn two(ctx: &egui::Context, verb: &'a str, danger: bool) -> Self {
         Self {
             verb,
             danger,
             secondary: None,
             cancel: "",
-            order: ButtonOrder::platform(),
+            order: ButtonOrder::of(ctx),
         }
     }
 }

@@ -6,7 +6,7 @@
 //! start (the repository holds no binary file), on the disk on the
 //! desktop and in a folder held in memory on the web.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -121,11 +121,15 @@ pub fn demo_time() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_768_471_440)
 }
 
+/// Where the demo folder held in memory is ([`demo_memory_folder_at`]):
+/// the same path, and the same pictures, on every system.
+pub const MEMORY_ROOT: &str = "/demo";
+
 /// Where the demo folder is: in the temporary folder on the desktop, at
-/// `/demo` in the web build's memory.
+/// [`MEMORY_ROOT`] in the web build's memory.
 pub fn demo_root() -> PathBuf {
     if cfg!(target_arch = "wasm32") {
-        PathBuf::from("/demo")
+        PathBuf::from(MEMORY_ROOT)
     } else {
         egui_pop::platform::dirs::temp_dir().join("egui-pop-gallery-files")
     }
@@ -167,7 +171,13 @@ pub fn demo_folder() -> PathBuf {
 
 /// The demo folder held in memory (the web build's).
 pub fn demo_memory_folder() -> MemoryFs {
-    let root = demo_root();
+    demo_memory_folder_at(&demo_root())
+}
+
+/// The demo folder held in memory at `root`: with [`MEMORY_ROOT`], what
+/// the page shows when the picker reads from memory (the web build's, a
+/// test's that wants the same pictures on every system).
+pub fn demo_memory_folder_at(root: &Path) -> MemoryFs {
     let mut fs = MemoryFs::new();
     for d in DEMO_DIRS {
         fs = fs.dir(root.join(d));
@@ -399,7 +409,13 @@ fn show(ui: &mut Ui, app: &AppHandle) {
         "No system chooser here (the `native-dialogs` feature is off, or no portal): the in-app picker answers."
     });
     section(ui, "Choose");
-    let root = demo_folder();
+    // The picker reading from memory (the web's, a test's) finds the
+    // demo folder at the same path on every system.
+    let root = if f.file_system().is_native() {
+        demo_folder()
+    } else {
+        PathBuf::from(MEMORY_ROOT)
+    };
     let mut asked = None;
     ui.horizontal_wrapped(|ui| {
         if ui.button("Open an image…").clicked() {

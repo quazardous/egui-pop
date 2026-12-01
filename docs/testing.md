@@ -313,10 +313,10 @@ cargo xtask affected --full --run         # what main runs
 
 `.github/workflows/platforms.yml` runs the workspace on Windows and macOS,
 on every push to `next` and by hand (`workflow_dispatch`). A run is never
-cancelled: a newer push waits for the running one. It is **not required**: it is
-a workflow of its own, so `main`'s promotion, which waits on CI, does not
-wait on it, and its jobs are `continue-on-error`. A red job there is a
-platform bug to look at, not a broken `next`.
+cancelled: a newer push waits for the running one. It is a workflow of its
+own, so `main`'s promotion, which waits on CI, does not wait on it; but its
+jobs are blocking: a failed one turns the run red, a broken `next` to fix
+first, as CI's (zero warnings and green tests on every platform).
 
 | | Windows (`windows-latest`) | macOS (`macos-latest`, Apple silicon) |
 |---|---|---|
@@ -358,10 +358,18 @@ X11). That job is a pre-release check, run by hand, not on CI
 
 Each job's summary says whether the tests and the smoke run passed, and
 names the failed tests; a failed job also leaves an error annotation on
-the run's page, since the run itself stays green. The JUnit report and
-any snapshot differences are kept as artifacts.
+the run's page. The JUnit report and any snapshot differences are kept as
+artifacts.
 
-Known failures and differences (2026-11-11): none fail. What is left
+The pictures are the same on every platform: the gallery's test
+harnesses pin the dialogs' button order (`ButtonOrder::pin`, Windows and
+KDE put the primary button first), and a shot showing a whole path reads
+the demo folder from memory, at `/demo` (`demo_memory_folder_at`), which
+the picker writes with `/` everywhere. A test on Windows or macOS opens
+its wgpu device on all the system's backends at once (DirectX 12's WARP,
+Metal); only Linux tries Vulkan alone first (lavapipe).
+
+Known failures and differences (2026-12-01): none fail. What is left
 out, by platform:
 
 - **Windows and macOS**: the gallery's `files-breadcrumbs-pop-dark` and
@@ -374,8 +382,8 @@ out, by platform:
   before a drive makes no path at all, and the image fails unread.
 - **Windows**: paths built by the file picker carry `\`, the tests'
   paths `/`; the tests compare paths, not text (`assert_path` in
-  `egui-pop-api`'s `tests/it/files.rs`), and the root of `/top` is named
-  `\`.
+  `egui-pop-api`'s `tests/it/files.rs`). The root of `/top`, a path
+  without a drive, is named `/`.
 
 ## Screen readers
 

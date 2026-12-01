@@ -67,12 +67,16 @@ fn fixtures_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }
 
-/// A fresh directory under the system's temporary one.
+/// A fresh directory under the system's temporary one. Its name holds
+/// only characters every file system takes (a `SystemTime`'s `Debug`
+/// has braces and colons, which Windows refuses).
 fn scratch(tag: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let dir = std::env::temp_dir().join(format!(
-        "egui-pop-fixtures-{tag}-{}-{:?}",
-        std::process::id(),
-        std::time::SystemTime::now()
+        "egui-pop-fixtures-{tag}-{}-{nanos}",
+        std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
