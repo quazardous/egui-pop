@@ -1,9 +1,10 @@
 name: Platforms
 
 # The workspace on Windows and macOS: it builds, its tests run, and the
-# gallery opens a real window (tools/window-smoke.py). Not required: the
-# jobs run only on pushes to `next` (and by hand), apart from CI, so
-# `main`'s promotion (promote.yml, which waits on CI) never waits on them.
+# gallery opens a real window (tools/window-smoke.py). The jobs run only
+# on pushes to `next` (and by hand), apart from CI, so `main`'s promotion
+# (promote.yml, which waits on CI) does not wait on them; a failed job
+# turns the run red, a broken `next` to fix first, as CI's.
 # What runs where and the known failures: docs/testing.md, "Other
 # platforms".
 on:
@@ -47,8 +48,6 @@ jobs:
             os: macos-latest
             backend: metal
     runs-on: ${{ matrix.os }}
-    # Non-blocking for now: a red job shows, nothing waits on it.
-    continue-on-error: true
     timeout-minutes: 120
     env:
       WGPU_BACKEND: ${{ matrix.backend }}
@@ -87,9 +86,10 @@ jobs:
         run: |
           set -o pipefail
           python tools/window-smoke.py target/debug/egui-pop-gallery | tee window-smoke.txt
-      # The job is continue-on-error, so the run stays green when it
-      # fails: the failure is said in the summary's title and as an error
-      # annotation on the run's page, with the failed tests' names.
+      # The tests and the smoke run are continue-on-error, so both run;
+      # this step fails the job when either failed, and says so in the
+      # summary's title and as an error annotation on the run's page, with
+      # the failed tests' names.
       - name: Summary
         if: always()
         shell: bash
@@ -106,7 +106,7 @@ jobs:
             status=passed
           else
             status=FAILED
-            echo "::error title=${{ matrix.name }} failed (non-blocking job)::tests: $tests; window smoke run: $smoke; failed: ${failed:-see the Tests step}"
+            echo "::error title=${{ matrix.name }} failed::tests: $tests; window smoke run: $smoke; failed: ${failed:-see the Tests step}"
           fi
           {
             echo "### ${{ matrix.name }}: $status"
