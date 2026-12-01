@@ -12,6 +12,7 @@ use egui_pop_core::a11y;
 use egui_pop_core::indicator::Indicator;
 use egui_pop_core::kit::Tone as KitTone;
 use egui_pop_core::lock;
+use egui_pop_core::note::{Note, Severity};
 use egui_pop_core::overlay::{self, Kind, OverlaySpec};
 use egui_pop_core::param::{self, Mode};
 use egui_pop_core::strings::{self, RESET};
@@ -103,21 +104,21 @@ fn store_notices(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
         return;
     }
     if session {
-        ui.add(Indicator::text(strings::tr(&ctx, &txt::ADMIN_SESSION_ONLY)).tone(KitTone::Warning));
+        Note::warning(strings::tr(&ctx, &txt::ADMIN_SESSION_ONLY))
+            .copyable(false)
+            .show(ui);
     }
     for (scope, error) in errors {
         let error = match scope {
             Some(s) => format!("{}: {error}", s.name()),
             None => error,
         };
-        ui.add(
-            Indicator::text(strings::tr_args(
-                &ctx,
-                &txt::ADMIN_STORE_ERROR,
-                &[("error", error.as_str())],
-            ))
-            .tone(KitTone::Danger),
-        );
+        Note::error(strings::tr_args(
+            &ctx,
+            &txt::ADMIN_STORE_ERROR,
+            &[("error", error.as_str())],
+        ))
+        .show(ui);
     }
     ui.separator();
 }
@@ -1002,34 +1003,48 @@ pub(super) fn item_row(
                     .read(app, command, &Json::Null)
                     .map(|r| r.map(|answer| status_of(&answer, pointer))),
             };
+            // A short read-out is a chip at the row's end; a sentence
+            // (or a failed read) is a note under the row, selectable.
+            let title = builtin_text(&ctx, app, &st.meta.title);
+            let below = match &shown {
+                Some(Ok((text, tone))) if !is_chip(text) => {
+                    Some(Note::new(severity_of(*tone), text.clone()))
+                }
+                Some(Err(e)) => Some(Note::error(e.clone())),
+                _ => None,
+            };
             ui.horizontal_wrapped(|ui| {
-                ui.label(builtin_text(&ctx, app, &st.meta.title));
+                ui.label(&title);
                 ui.with_layout(
                     egui::Layout::right_to_left(Align::Center),
                     |ui| match shown {
-                        Some(Ok((text, tone))) => {
+                        Some(Ok((text, tone))) if is_chip(&text) => {
                             ui.add(Indicator::text(text).tone(kit_tone(tone)));
                         }
-                        Some(Err(e)) => {
-                            ui.weak("—").on_hover_text(e);
-                        }
+                        Some(_) => {}
                         None => {
                             ui.weak("…");
                         }
                     },
                 );
             });
+            if let Some(note) = below {
+                note.id_salt(("egui_pop.admin.status", &title)).show(ui);
+            }
         }
         // A brick a newer manifest declares: `Manifest::check` left it
         // out with its diagnostic; one that slipped past draws nothing.
         Item::Unknown(_) => {}
         Item::Callout(c) => {
-            ui.horizontal_wrapped(|ui| {
-                ui.add(Indicator::text(builtin_text(&ctx, app, &c.text)).tone(kit_tone(c.tone)));
-                if let Some(a) = &c.action {
-                    action_button(ui, app, admin, a, values);
-                }
-            });
+            // Copied when it reports a problem; information is not.
+            let severity = severity_of(c.tone);
+            Note::new(severity, builtin_text(&ctx, app, &c.text))
+                .copyable(matches!(severity, Severity::Warning | Severity::Error))
+                .show_with(ui, |ui| {
+                    if let Some(a) = &c.action {
+                        action_button(ui, app, admin, a, values);
+                    }
+                });
         }
         Item::Widget(w) => match admin.widget(&w.kind) {
             Some(draw) => {
@@ -1349,8 +1364,38 @@ fn cell(ui: &mut Ui, c: &Column, row: &Json, tone: Option<Tone>) -> egui::Respon
         _ => cell_text(v),
     };
     match tone {
-        Some(tone) => ui.add(Indicator::text(text).tone(kit_tone(tone))),
+        Some(tone) => toned_text(ui, text, tone),
         None => ui.label(text),
+    }
+}
+
+/// The longest text drawn as a chip (a badge); longer, it is a sentence.
+const CHIP_CHARS: usize = 24;
+
+/// A short state (a badge holds it on one line), not a sentence.
+fn is_chip(text: &str) -> bool {
+    text.chars().count() <= CHIP_CHARS && !text.contains('\n')
+}
+
+/// A note's severity for a manifest tone (an accent or a muted one is
+/// information).
+pub(super) fn severity_of(tone: Tone) -> Severity {
+    Severity::of_tone(kit_tone(tone)).unwrap_or(Severity::Info)
+}
+
+/// A toned text: a chip when short, else wrapped and selectable after
+/// the symbol of its severity (a muted one in the muted colour).
+fn toned_text(ui: &mut Ui, text: String, tone: Tone) -> egui::Response {
+    if is_chip(&text) {
+        return ui.add(Indicator::text(text).tone(kit_tone(tone)));
+    }
+    match Severity::of_tone(kit_tone(tone)) {
+        Some(severity) => Note::new(severity, text).compact().show(ui).response,
+        None => ui.add(
+            egui::Label::new(egui::RichText::new(text).color(Tokens::of(ui.ctx()).text.muted))
+                .wrap()
+                .selectable(true),
+        ),
     }
 }
 
@@ -1477,7 +1522,7 @@ fn records_read(
     let rows = match rows {
         Ok(rows) => rows,
         Err(e) => {
-            ui.add(Indicator::text(e).tone(KitTone::Danger));
+            Note::error(e).show(ui);
             return;
         }
     };
@@ -1617,7 +1662,7 @@ fn records_read(
                                 );
                                 match tone_of(row) {
                                     Some(tone) => {
-                                        ui.add(Indicator::text(title).tone(kit_tone(tone)));
+                                        toned_text(ui, title, tone);
                                     }
                                     None => {
                                         ui.label(title);
