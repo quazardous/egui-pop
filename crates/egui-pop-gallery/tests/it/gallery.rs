@@ -6288,6 +6288,46 @@ fn the_layout_by_role_page_in_the_light_theme() {
 }
 
 #[test]
+fn the_notes_page_shows_every_severity_wrapped_and_copyable() {
+    let mut h = harness(options("pop-dark", Density::Comfortable, "notes"));
+    h.run();
+    h.page_shot("notes-pop-dark");
+    use egui::accesskit::Role;
+    // An error and a warning are alerts, a success and information
+    // statuses; each holds its symbol named by its severity.
+    assert_eq!(h.query_all_by_role(Role::Alert).count(), 2);
+    for word in ["Error", "Warning"] {
+        assert!(
+            h.query_all_by_role(Role::Alert)
+                .any(|a| a.query_by_label(word).is_some()),
+            "{word}"
+        );
+    }
+    // The error's Copy button copies its whole text.
+    h.query_all_by_role_and_label(Role::Button, "Copy")
+        .next()
+        .unwrap()
+        .click();
+    h.step();
+    let copied = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(copied.starts_with("cloudy was not added"), "{copied}");
+    assert!(copied.contains("No route to host"), "{copied}");
+    h.run();
+    h.get_by_label("Try again").click();
+    h.run();
+    assert!(h.query_by_label("Tried again 1 times.").is_some());
+}
+
+#[test]
 fn skeletons_are_busy_until_the_content_loads_and_empty_states_act() {
     let mut h = harness(options("pop-dark", Density::Comfortable, "placeholders"));
     h.run();

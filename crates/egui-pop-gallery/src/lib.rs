@@ -40,7 +40,7 @@ use pages::story::PagePlugin;
 pub const TITLE: &str = "egui-pop gallery";
 
 /// The pages, as named on the command line.
-pub const PAGES: [&str; 75] = [
+pub const PAGES: [&str; 76] = [
     "overview",
     "tokens",
     "builtins",
@@ -49,6 +49,7 @@ pub const PAGES: [&str; 75] = [
     "fonts",
     "icons",
     "indicators",
+    "notes",
     "sections",
     "folds",
     "motion",
@@ -271,6 +272,16 @@ pub fn builder(options: &Options) -> AppBuilder {
             weight: 31,
             show: pages::indicators::show,
             playground: Some(pages::indicators::playground),
+        })
+        .plugin(PagePlugin {
+            plugin: PluginId::from_static("gallery.notes"),
+            story: StoryId::from_static("notes"),
+            title: "Notes",
+            description: "Inline messages in sentences, in every severity: a symbol named by its severity, text that wraps and can be selected, a reason, a hint, folded details, actions and a Copy button; announced when they appear.",
+            group: "Components",
+            weight: 31,
+            show: pages::notes::show,
+            playground: None,
         })
         .plugin(PagePlugin {
             plugin: PluginId::from_static("gallery.sections"),
