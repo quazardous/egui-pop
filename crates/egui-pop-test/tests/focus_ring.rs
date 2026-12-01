@@ -129,12 +129,15 @@ fn a_text_field_shows_its_focus_itself() {
     }
 }
 
+/// Where the grid-like container lies.
+const GRID: Rect = Rect::from_min_max(egui::pos2(20.0, 20.0), egui::pos2(140.0, 80.0));
+
 /// A grid-like container, as a thumbnail grid is: a click focuses it, the
 /// arrows move a cursor inside it and leave the focus where it is, and it
 /// draws its own ring only while the focus is visible.
 fn container(ui: &mut Ui) {
-    let id = Id::new("container");
-    let rect = Rect::from_min_size(ui.max_rect().min + vec2(10.0, 10.0), vec2(120.0, 60.0));
+    let id = Id::unique("container");
+    let rect = GRID;
     let r = ui.interact(rect, id, Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Grid, true, "Grid"));
     if r.clicked() {
@@ -170,8 +173,8 @@ fn container(ui: &mut Ui) {
 #[test]
 fn the_ring_shows_on_keyboard_navigation_only() {
     let mut h = page(container);
-    let rect = Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(120.0, 60.0));
-    let id = Id::new("container");
+    let rect = GRID;
+    let id = Id::unique("container");
     let focused = |h: &Harness<'_>| h.ctx.memory(|m| m.focused());
 
     click(&mut h, rect.center());
@@ -208,7 +211,7 @@ fn the_ring_shows_on_keyboard_navigation_only() {
 fn without_the_plugin_the_focus_always_shows() {
     let mut h = themed(&ThemeSpec::default(), SIZE, container);
     let _ = h.run_ok();
-    let rect = Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(120.0, 60.0));
+    let rect = GRID;
     click(&mut h, rect.center());
     assert!(focus::ring_shown(&h.ctx));
     assert_eq!(rings(&h, rect), 1);
