@@ -111,22 +111,173 @@ pub fn is_day(text: &str) -> bool {
             .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
 }
 
+/// A search text cut at the spaces outside quotes, each term as typed
+/// (`label:red tag:"New York"` is `label:red` and `tag:"New York"`). A
+/// quote escaped inside quotes (`\"`) does not close them; an unclosed
+/// quote runs to the end. Without quotes, the words between spaces.
+pub fn split_terms(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = None;
+    let mut open = false;
+    let mut run = 0usize;
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() && !open {
+            if let Some(s) = start.take() {
+                out.push(&text[s..i]);
+            }
+            continue;
+        }
+        start.get_or_insert(i);
+        match c {
+            '\\' if open => run += 1,
+            '"' => {
+                if !open || run.is_multiple_of(2) {
+                    open = !open;
+                }
+                run = 0;
+            }
+            _ => run = 0,
+        }
+    }
+    if let Some(s) = start {
+        out.push(&text[s..]);
+    }
+    out
+}
+
+/// A term's value with its quotes taken off and their escapes undone,
+/// the inverse of [`value_text`]: `"New York"` is `New York`,
+/// `"say \"hi\""` is `say "hi"`; a bare value is kept.
+///
+/// Inside quotes, backslashes are kept as typed (a Windows path), except
+/// a run of them right before a `"`: halved, and an odd one out makes
+/// that `"` a character rather than the end (the quoting of Windows
+/// command lines, so `"C:\Photos\"` is written `"C:\Photos\\"`). The
+/// same grammar as applications reading their own search terms this way,
+/// so a value one writes the other reads.
+pub fn read_value(raw: &str) -> String {
+    let mut out = String::new();
+    let mut chars = raw.char_indices();
+    let mut end = raw.len();
+    while let Some((i, c)) = chars.next() {
+        if c.is_whitespace() || c == ')' {
+            end = i;
+            break;
+        }
+        if c != '"' {
+            out.push(c);
+            continue;
+        }
+        let mut run = 0usize;
+        for (_, q) in chars.by_ref() {
+            match q {
+                '\\' => run += 1,
+                '"' => {
+                    out.extend(std::iter::repeat_n('\\', run / 2));
+                    if run.is_multiple_of(2) {
+                        run = 0;
+                        break;
+                    }
+                    run = 0;
+                    out.push('"');
+                }
+                q => {
+                    out.extend(std::iter::repeat_n('\\', run));
+                    run = 0;
+                    out.push(q);
+                }
+            }
+        }
+        out.extend(std::iter::repeat_n('\\', run));
+    }
+    out.push_str(&raw[end..]);
+    out
+}
+
+/// A value as written after `key:`, [`read_value`] reading it back
+/// whole: as it is when it can be (`beach`), quoted when it holds a
+/// space, a quote or a parenthesis, is empty, or starts like an operator
+/// (`"New York"`, `"say \"hi\""`).
+pub fn value_text(text: &str) -> String {
+    let bare = !text.is_empty()
+        && !text
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '(' | ')'))
+        && !text.starts_with(['<', '>', '=', '!', '~', '@']);
+    if bare {
+        return text.to_string();
+    }
+    let mut out = String::from('"');
+    let mut run = 0usize;
+    for ch in text.chars() {
+        match ch {
+            '\\' => run += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', 2 * run + 1));
+                out.push('"');
+                run = 0;
+            }
+            ch => {
+                out.extend(std::iter::repeat_n('\\', run));
+                out.push(ch);
+                run = 0;
+            }
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', 2 * run));
+    out.push('"');
+    out
+}
+
 impl Filter {
     pub fn is_empty(&self) -> bool {
         *self == Filter::default()
     }
 
     /// The criteria typed in `text`, the other words kept as the text.
+    ///
+    /// The text is cut at the spaces outside quotes ([`split_terms`]), so
+    /// a value may hold spaces when quoted: `tag:"New York"`, `#"a  b"`
+    /// (the spaces kept as typed). Inside quotes, `\"` is a quote and
+    /// `\\` before a quote is a backslash ([`read_value`]). The words
+    /// that are no criterion stay as typed, quotes included.
+    /// [`Self::to_text`] writes a filter back so that this reads it
+    /// whole.
     pub fn parse(text: &str) -> Filter {
         let mut f = Filter::default();
         let mut words = Vec::new();
-        for w in text.split_whitespace() {
+        for w in split_terms(text) {
             if !f.take(w) {
                 words.push(w);
             }
         }
         f.text = words.join(" ");
         f
+    }
+
+    /// The filter as text, [`Self::parse`] reading it back as it is: the
+    /// criteria (`rating>=3 label:red flag:pick tag:"New York"
+    /// date:2024-06-01..2024-06-30`), then the words. Tag values are
+    /// quoted when they need it ([`value_text`]); the words are written
+    /// as they are, being already in the grammar.
+    pub fn to_text(&self) -> String {
+        let mut out: Vec<String> = Vec::new();
+        if let Some(r) = self.min_rating {
+            out.push(format!("rating>={r}"));
+        }
+        out.extend(self.labels.iter().map(|l| format!("label:{}", l.name())));
+        out.extend(self.flags.iter().map(|f| format!("flag:{}", f.name())));
+        out.extend(self.tags.iter().map(|t| format!("tag:{}", value_text(t))));
+        match (&self.from, &self.to) {
+            (Some(f), Some(t)) => out.push(format!("date:{f}..{t}")),
+            (Some(f), None) => out.push(format!("from:{f}")),
+            (None, Some(t)) => out.push(format!("to:{t}")),
+            (None, None) => {}
+        }
+        if !self.text.trim().is_empty() {
+            out.push(self.text.trim().to_string());
+        }
+        out.join(" ")
     }
 
     /// Reads one typed criterion into the filter; whether it was one.
@@ -155,10 +306,11 @@ impl Filter {
         if let Some(t) = w
             .strip_prefix("tag:")
             .or_else(|| w.strip_prefix('#'))
+            .map(read_value)
             .filter(|t| !t.is_empty())
         {
-            if !self.tags.iter().any(|x| x == t) {
-                self.tags.push(t.to_string());
+            if !self.tags.contains(&t) {
+                self.tags.push(t);
             }
             return true;
         }
@@ -256,8 +408,8 @@ impl Filter {
 
     /// Whether an image passes.
     pub fn matches(&self, c: &Candidate<'_>) -> bool {
-        let words_ok = self.text.split_whitespace().all(|w| {
-            let w = w.to_lowercase();
+        let words_ok = split_terms(&self.text).into_iter().all(|w| {
+            let w = read_value(w).to_lowercase();
             c.name.to_lowercase().contains(&w)
                 || c.tags.iter().any(|t| t.to_lowercase().contains(&w))
         });
@@ -1006,6 +1158,86 @@ mod tests {
         assert_eq!(json["labels"], json!(["red"]));
         assert_eq!(serde_json::from_value::<Filter>(json).unwrap(), f);
         assert_eq!(serde_json::to_value(Filter::default()).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn a_quoted_value_keeps_its_spaces_and_escapes() {
+        let f = Filter::parse(r#"beach tag:"New  York" #"say \"hi\"" label:red "two words""#);
+        assert_eq!(f.tags, ["New  York", r#"say "hi""#]);
+        assert_eq!(f.labels, [ColorLabel::Red]);
+        assert_eq!(f.text, r#"beach "two words""#);
+        // A run of backslashes before a quote is halved; elsewhere kept.
+        assert_eq!(read_value(r#""C:\Photos\\""#), r"C:\Photos\");
+        assert_eq!(read_value(r#""a\b""#), r"a\b");
+        assert_eq!(read_value("bare"), "bare");
+        assert_eq!(value_text("bare"), "bare");
+        assert_eq!(value_text("a b"), r#""a b""#);
+        assert_eq!(value_text(r#"say "hi""#), r#""say \"hi\"""#);
+        assert_eq!(value_text(r"C:\My Photos\"), r#""C:\My Photos\\""#);
+        assert_eq!(value_text(r"C:\Photos\"), r"C:\Photos\");
+        assert_eq!(value_text(""), r#""""#);
+        // Unquoted input reads as before.
+        assert_eq!(
+            split_terms("  beach   rating>=3 #sea "),
+            ["beach", "rating>=3", "#sea"]
+        );
+        assert_eq!(
+            split_terms(r#"a tag:"x \" y" b"#),
+            ["a", r#"tag:"x \" y""#, "b"]
+        );
+        // A quoted phrase in the words is searched whole.
+        let tags = vec!["two words here".to_string()];
+        let c = Candidate {
+            tags: &tags,
+            ..Candidate::named("IMG_1.raw")
+        };
+        assert!(Filter::parse(r#""words here""#).matches(&c));
+        assert!(!Filter::parse(r#""here words""#).matches(&c));
+    }
+
+    /// `parse(to_text(f)) == f` over tags made of the characters the
+    /// grammar treats specially, in every mix (a fixed pseudo-random
+    /// sequence, so a failure replays).
+    #[test]
+    fn to_text_round_trips_through_parse() {
+        const PARTS: &[&str] = &[
+            "a", "Z", " ", "  ", "\t", "\"", "\\", "\\\\", "(", ")", "#", ":", "é", "..", "<", "=",
+            "tag:", "-",
+        ];
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..2000 {
+            let mut tags = Vec::new();
+            for _ in 0..(next() % 3 + 1) {
+                let len = next() % 6 + 1;
+                let tag: String = (0..len)
+                    .map(|_| PARTS[(next() % PARTS.len() as u64) as usize])
+                    .collect();
+                if !tag.is_empty() && !tags.contains(&tag) {
+                    tags.push(tag);
+                }
+            }
+            let f = Filter {
+                text: r#"beach "two  words""#.into(),
+                min_rating: Some(3),
+                labels: vec![ColorLabel::Blue],
+                flags: vec![Flag::Reject],
+                tags,
+                from: Some("2024-06-01".into()),
+                to: None,
+            };
+            let text = f.to_text();
+            assert_eq!(Filter::parse(&text), f, "{text}");
+            assert_eq!(Filter::parse(&text).to_text(), text);
+        }
+        assert_eq!(Filter::default().to_text(), "");
+        let f = Filter::parse("date:2024-06-01..2024-06-30 to:2024-07-01");
+        assert_eq!(Filter::parse(&f.to_text()), f);
     }
 
     #[test]

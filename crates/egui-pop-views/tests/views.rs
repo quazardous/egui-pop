@@ -1585,3 +1585,95 @@ fn a_sort_and_widths_set_by_the_application_show_without_a_store() {
     assert!(h.query_by_label("Name").is_some());
     assert!(h.state().2.is_empty(), "no step, no signal");
 }
+
+/// Rows whose first cell is a passive thumbnail with a tooltip.
+struct ThumbRows(Rows);
+
+impl TableRows<u32> for ThumbRows {
+    fn len(&self) -> usize {
+        self.0.0.len()
+    }
+    fn key(&self, row: usize) -> u32 {
+        self.0.0[row].0
+    }
+    fn label(&self, row: usize) -> String {
+        self.0.0[row].1.clone()
+    }
+    fn cell(&mut self, ui: &mut egui::Ui, row: usize, column: usize, selected: bool) {
+        match column {
+            0 => {
+                ui.add(
+                    egui_pop_core::thumbnail::Thumbnail::new(format!("Thumb {row}"))
+                        .placeholder(egui::Color32::DARK_GRAY)
+                        .size(egui::vec2(24.0, 18.0))
+                        .passive(),
+                )
+                .on_hover_text(format!("Preview of row {row}"));
+            }
+            c => TableRows::cell(&mut self.0, ui, row, c - 1, selected),
+        }
+    }
+}
+
+#[test]
+fn a_passive_thumbnail_leaves_click_drag_and_double_click_to_its_row() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(400.0, 400.0))
+        .build_ui_state(
+        |ui, (state, rows, signals): &mut (TableState<u32>, ThumbRows, Vec<list::Signal<u32>>)| {
+            let columns = [
+                Column::new("thumb", "Preview").width(40.0),
+                Column::new("name", "Name"),
+                Column::new("size", "Size"),
+            ];
+            let out = DataTable::new("files", &columns)
+                .mode(Mode::Multiple)
+                .drag_out(true)
+                .show(ui, state, rows);
+            signals.extend(out.signals);
+        },
+        (TableState::new(), ThumbRows(rows(20)), Vec::new()),
+    );
+    h.run();
+    let thumb = |h: &Harness<'_, _>, n: usize| {
+        h.get_by_role_and_label(egui::accesskit::Role::Image, &format!("Thumb {n}"))
+            .rect()
+            .center()
+    };
+    // A press and release on the thumbnail selects its row.
+    let at = thumb(&h, 2);
+    h.hover_at(at);
+    h.run();
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
+    h.run();
+    assert_eq!(h.state().0.selection().keys(), [2]);
+    // Its tooltip still shows on hover.
+    h.hover_at(at + egui::vec2(1.0, 0.0));
+    h.run();
+    h.run_steps(45);
+    assert!(h.query_by_label("Preview of row 2").is_some());
+    // A double click on it activates the row.
+    h.state_mut().2.clear();
+    let at = thumb(&h, 5);
+    egui_pop_test::double_click_at(&mut h, at);
+    h.run();
+    assert!(
+        h.state().2.contains(&list::Signal::Activate { key: 5 }),
+        "{:?}",
+        h.state().2
+    );
+    // A drag from it carries its row out.
+    h.state_mut().2.clear();
+    let (a, b) = (thumb(&h, 7), thumb(&h, 1));
+    drag_rows(&mut h, a, b);
+    assert!(
+        h.state()
+            .2
+            .contains(&list::Signal::DragOut { keys: vec![7] }),
+        "{:?}",
+        h.state().2
+    );
+}

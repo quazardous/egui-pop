@@ -9,7 +9,9 @@ use egui_pop_api::steps::Before;
 use egui_pop_api::{App, Ctx, Plugin, PluginError};
 use egui_pop_model::commands::Origin;
 use egui_pop_model::ids::PluginId;
-use egui_pop_views::library::filter::{AppChip, SearchEvent, SearchField, SearchState, Suggestion};
+use egui_pop_views::library::filter::{
+    AppChip, Filter, SearchEvent, SearchField, SearchState, Suggestion,
+};
 use egui_pop_views::library::grid::{
     Badge, LibraryItems, LibraryState, Signal, Stack, Thumb, ThumbGrid, ThumbSource,
 };
@@ -573,6 +575,40 @@ fn the_search_field_turns_criteria_into_removable_chips() {
     h.get_by_label("Clear the search").click();
     h.run();
     assert_eq!(h.state().1.last().unwrap(), &json!({}));
+}
+
+#[test]
+fn a_quoted_tag_becomes_one_chip_with_its_spaces() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(700.0, 200.0))
+        .build_ui_state(
+            |ui, (state, last): &mut (SearchState, Vec<serde_json::Value>)| {
+                if let Some(f) = SearchField::new("shoot").show(ui, state).changed {
+                    last.push(serde_json::to_value(f).unwrap());
+                }
+            },
+            (SearchState::new(), Vec::new()),
+        );
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Search").click();
+    h.run();
+    h.event(egui::Event::Text(r#"beach tag:"New  York""#.into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(
+        h.query_by_label("Tag: New  York").is_some(),
+        "the chip shows the value whole, its spaces kept"
+    );
+    assert_eq!(h.state().0.text(), "beach");
+    assert_eq!(
+        h.state().1.last().unwrap(),
+        &json!({ "text": "beach", "tags": ["New  York"] })
+    );
+    // The filter written back reads as it was (a recent search).
+    let f = h.state().0.filter().clone();
+    assert_eq!(f.to_text(), r#"tag:"New  York" beach"#);
+    assert_eq!(Filter::parse(&f.to_text()), f);
 }
 
 #[test]
