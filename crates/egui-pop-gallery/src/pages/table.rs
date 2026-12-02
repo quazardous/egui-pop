@@ -274,6 +274,8 @@ fn show(ui: &mut Ui, app: &AppHandle, p: &mut PageState) {
         .height(super::fitted_height(ui, 260.0))
         .select_columns(p.select_columns)
         .drag_out(true)
+        // The rating column headed by an icon, its title still its name.
+        .header_icon("rating", "phosphor:star", "Rating, in stars")
         .header_menu(|ui, column| {
             if widgets::selectable_label(ui, false, "Describe this column").clicked() {
                 menu_log = Some(format!("header menu: describe {column}"));

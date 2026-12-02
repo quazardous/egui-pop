@@ -1675,5 +1675,47 @@ fn a_passive_thumbnail_leaves_click_drag_and_double_click_to_its_row() {
             .contains(&list::Signal::DragOut { keys: vec![7] }),
         "{:?}",
         h.state().2
+
+/// A header shown as an icon: its title is its name and no longer
+/// painted, its tooltip shows on hover, and a click sorts as before.
+#[test]
+fn an_icon_header_keeps_its_title_as_its_name_and_sorts() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(400.0, 200.0))
+        .build_ui_state(
+            |ui, (state, rows): &mut (TableState<u32>, Rows)| {
+                let columns = COLUMNS();
+                DataTable::new("files", &columns)
+                    .header_icon("size", "phosphor:hard-drives", "File size")
+                    .show(ui, state, rows);
+            },
+            (TableState::new(), rows(5)),
+        );
+    h.run();
+    let painted = |h: &Harness<'_, _>, text: &str| {
+        h.output()
+            .shapes
+            .iter()
+            .any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.job.text == text))
+    };
+    assert!(painted(&h, "Name"), "a plain header shows its title");
+    assert!(!painted(&h, "Size"), "the icon in the title's place");
+    let header = h.get_by_role_and_label(egui::accesskit::Role::Button, "Size");
+    let at = header.rect().center();
+    h.hover_at(at);
+    h.run();
+    h.run_steps(45);
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::Label, "File size")
+            .is_some(),
+        "its tooltip"
+    );
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Size")
+        .click();
+    h.run();
+    assert_eq!(h.state().0.sort().map(|s| s.column.as_str()), Some("size"));
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::Button, "Size, sorted ascending")
+            .is_some()
     );
 }
