@@ -546,3 +546,81 @@ fn an_untitled_section_draws_no_heading_nor_fold_and_is_a_named_group() {
         Role::Heading
     );
 }
+
+/// A kind icon with a state badge: each shows its own tooltip, and both
+/// are said in the item's description; the item still chooses.
+#[test]
+fn a_badge_icon_shows_its_tooltip_and_joins_the_description() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(240.0, 200.0))
+        .build_ui_state(
+            |ui, p: &mut Panel| {
+                let out = PlacesPanel::new("test.places", &p.sections)
+                    .selected(p.at.as_deref())
+                    .show(ui);
+                if let Some((section, item)) = out.chosen {
+                    p.chosen.push((section, item.id));
+                }
+            },
+            Panel {
+                sections: vec![
+                    PlaceSection::new("nodes", "Nodes").item(
+                        PlaceItem::new("nas", "NAS")
+                            .icon("phosphor:hard-drives")
+                            .icon_tip("Network node")
+                            .badge_icon("phosphor:cloud-slash", "Offline")
+                            .detail("Seen 2 hours ago"),
+                    ),
+                ],
+                ..Panel::default()
+            },
+        );
+    h.run();
+    let item = h.get_by_label("NAS");
+    assert_eq!(item.accesskit_node().role(), Role::Button);
+    assert_eq!(
+        item.accesskit_node().data().description(),
+        Some("Network node, Offline"),
+        "what the place is, then how it is"
+    );
+    let row = item.rect();
+    let side = row.height();
+    // The tooltips shown with the pointer at `at`.
+    let tips_at = |h: &mut Harness<'_, Panel>, at: egui::Pos2| {
+        h.hover_at(at);
+        h.run();
+        h.run_steps(45);
+        ["Offline", "Network node", "Seen 2 hours ago"]
+            .into_iter()
+            .filter(|t| {
+                h.query_all_by_label(t)
+                    .any(|n| n.accesskit_node().role() != Role::Button)
+            })
+            .collect::<Vec<_>>()
+    };
+    // The icon is at the row's start, the badge on its lower right
+    // corner: across that square, both tooltips show, one at a time.
+    let mut seen = Vec::new();
+    for dx in [0.3, 0.45, 0.6, 0.75, 0.9, 1.05] {
+        for dy in [-0.1, 0.1, 0.25] {
+            let at = egui::pos2(row.left() + side * dx, row.center().y + side * dy);
+            let tips = tips_at(&mut h, at);
+            assert!(tips.len() <= 1, "one tooltip at a time: {tips:?}");
+            seen.extend(
+                tips.into_iter()
+                    .filter(|t| !seen.contains(t))
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
+    assert!(seen.contains(&"Offline"), "{seen:?}");
+    assert!(seen.contains(&"Network node"), "{seen:?}");
+    assert_eq!(
+        tips_at(&mut h, egui::pos2(row.right() - 8.0, row.center().y)),
+        ["Seen 2 hours ago"],
+        "the item's own tooltip elsewhere"
+    );
+    h.get_by_label("NAS").click();
+    h.run();
+    assert_eq!(h.state().chosen, [("nodes".into(), "nas".into())]);
+}

@@ -175,8 +175,16 @@ pub struct PlaceItem {
     pub name: String,
     /// The folder it opens, if it is one: the picker lists only those.
     pub path: Option<PathBuf>,
-    /// An icon of the icon registry (`phosphor:sd-card`), before its name.
+    /// An icon of the icon registry (`phosphor:sd-card`), before its name:
+    /// what kind of place it is.
     pub icon: Option<String>,
+    /// The icon's tooltip, said in the item's description (`Network
+    /// node`).
+    pub icon_tip: Option<String>,
+    /// A second, smaller icon on the corner of [`PlaceItem::icon`]: the
+    /// place's state (a struck cloud for an offline node), its tooltip
+    /// said in the item's description ([`PlaceItem::badge_icon`]).
+    pub badge_icon: Option<PlaceBadgeIcon>,
     /// An image in the icon's place (a detected camera's photo), drawn at
     /// the icon's size; the icon stands in while it loads or if it fails
     /// ([`PlaceItem::image`]).
@@ -210,6 +218,16 @@ pub struct PlaceItem {
     /// and icon in the muted text role, said to be unavailable. It stays
     /// choosable, its detail still in its tip.
     pub dimmed: bool,
+}
+
+/// A state badge on a [`PlaceItem`]'s icon ([`PlaceItem::badge_icon`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PlaceBadgeIcon {
+    /// An icon of the icon registry (`phosphor:cloud-slash`).
+    pub icon: String,
+    /// Its tooltip, said in the item's description (`Offline`).
+    pub tip: String,
 }
 
 /// The image of a [`PlaceItem`] ([`PlaceItem::image`]): an egui image
@@ -264,6 +282,8 @@ impl PlaceItem {
             name: name.into(),
             path: None,
             icon: None,
+            icon_tip: None,
+            badge_icon: None,
             image: None,
             detail: None,
             badge: None,
@@ -295,6 +315,30 @@ impl PlaceItem {
     #[must_use]
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
         self.icon = Some(icon.into());
+        self
+    }
+
+    /// The icon's tooltip (see [`PlaceItem::icon_tip`]): what kind of
+    /// place it is, in words.
+    #[must_use]
+    pub fn icon_tip(mut self, tip: impl Into<String>) -> Self {
+        self.icon_tip = Some(tip.into());
+        self
+    }
+
+    /// A state badge on the corner of the kind icon: an icon of the icon
+    /// registry (`phosphor:cloud-slash`) and its tooltip (`Offline`), the
+    /// tooltip shown when the pointer is on the badge and said in the
+    /// item's description. The kind icon stays what the item is; the badge
+    /// says how it is. Without a kind icon the badge takes its place.
+    ///
+    /// Need (state): a place shown by its kind with its state on it (a node glyph with an offline mark).
+    #[must_use]
+    pub fn badge_icon(mut self, icon: impl Into<String>, tip: impl Into<String>) -> Self {
+        self.badge_icon = Some(PlaceBadgeIcon {
+            icon: icon.into(),
+            tip: tip.into(),
+        });
         self
     }
 
@@ -995,7 +1039,12 @@ impl<'a> PlacesPanel<'a> {
 /// height with its line under its name and its toggle at its end. Says
 /// whether its toggle was clicked.
 fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, bool) {
-    if item.line.is_none() && item.toggle.is_none() && !item.dimmed {
+    if item.line.is_none()
+        && item.toggle.is_none()
+        && !item.dimmed
+        && item.badge_icon.is_none()
+        && item.icon_tip.is_none()
+    {
         return (place_row(ui, item, selected), false);
     }
     let ctx = ui.ctx().clone();
@@ -1025,6 +1074,16 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
         .detail
         .clone()
         .or_else(|| item.path.as_ref().map(|p| p.display().to_string()));
+    // The icons' tooltips lead the description: what the place is, then
+    // how it is.
+    let icon_tips = [
+        item.icon_tip.clone(),
+        item.badge_icon.as_ref().map(|b| b.tip.clone()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|tip| !tip.is_empty())
+    .collect::<Vec<_>>();
     let description = match (&item.line, item.dimmed) {
         (Some(line), false) => Some(line.clone()),
         // A dimmed item says why: "Unavailable", its line, its tip (the
@@ -1042,6 +1101,14 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
         }
         (None, false) => None,
     };
+    let description = (!icon_tips.is_empty() || description.is_some()).then(|| {
+        icon_tips
+            .iter()
+            .cloned()
+            .chain(description)
+            .collect::<Vec<_>>()
+            .join(", ")
+    });
     if let Some(description) = description {
         ctx.accesskit_node_builder(r.id, |node| node.set_description(description));
     }
@@ -1063,6 +1130,26 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
             egui::Vec2::splat(icon_side),
         )
     });
+    // The kind icon's square, and the badge on its lower right corner.
+    let has_icon = item.icon.is_some() || item.image.is_some() || item.badge_icon.is_some();
+    let icon_at = has_icon.then(|| {
+        let side = ui.spacing().interact_size.y;
+        egui::Rect::from_min_size(
+            egui::pos2(rect.left() + pad.x, rect.center().y - side / 2.0),
+            egui::Vec2::splat(side),
+        )
+    });
+    let badge_at = match (&item.badge_icon, icon_at) {
+        (Some(_), Some(at)) if item.icon.is_some() || item.image.is_some() => {
+            let side = at.width() * 0.5;
+            Some(egui::Rect::from_min_size(
+                at.max - egui::Vec2::splat(side + at.width() * 0.04),
+                egui::Vec2::splat(side),
+            ))
+        }
+        (Some(_), Some(at)) => Some(at.shrink(at.width() * 0.2)),
+        _ => None,
+    };
     if ui.is_rect_visible(rect) {
         // The chosen row is never `hover`: the choice stays under the
         // pointer, as a selectable row's.
@@ -1100,12 +1187,8 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
         let right = toggle_rect.map_or(rect.right() - pad.x, |_| {
             rect.right() - pad.x - toggle_side - gap
         });
-        if item.icon.is_some() || item.image.is_some() {
-            let side = ui.spacing().interact_size.y;
-            let at = egui::Rect::from_min_size(
-                egui::pos2(left, rect.center().y - side / 2.0),
-                egui::Vec2::splat(side),
-            );
+        if let Some(at) = icon_at {
+            let side = at.width();
             let drawn = item
                 .image
                 .as_ref()
@@ -1114,6 +1197,22 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
                 egui_pop_core::icon::registry::resolve(name, "files.places")
                     .unwrap_or(egui_pop_core::icon::PLACEHOLDER)
                     .paint(&painter, at.shrink(side * 0.2), text);
+            }
+            if let (Some(badge), Some(b)) = (&item.badge_icon, badge_at) {
+                // On the kind icon, the badge sits on a disc of the row's
+                // background, so the two shapes stay apart.
+                if item.icon.is_some() || item.image.is_some() {
+                    let fill = component.style(state).fill;
+                    let behind = if fill.a() == 255 {
+                        fill
+                    } else {
+                        ui.visuals().panel_fill
+                    };
+                    painter.circle_filled(b.center(), b.width() * 0.62, behind);
+                }
+                egui_pop_core::icon::registry::resolve(&badge.icon, "files.places")
+                    .unwrap_or(egui_pop_core::icon::PLACEHOLDER)
+                    .paint(&painter, b, text);
             }
             left = at.right() + gap;
         }
@@ -1172,6 +1271,17 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
             }
         }
     }
+    // The pointer on the badge shows its tooltip, on the kind icon the
+    // icon's; elsewhere the item's own.
+    let pointer = r.hover_pos();
+    let on = |at: Option<egui::Rect>| at.zip(pointer).is_some_and(|(a, p)| a.contains(p));
+    let tip = if on(badge_at) {
+        item.badge_icon.as_ref().map(|b| b.tip.clone())
+    } else if on(icon_at) && item.icon_tip.is_some() {
+        item.icon_tip.clone()
+    } else {
+        tip
+    };
     let r = match tip {
         Some(tip) => r.on_hover_text(tip),
         None => r,

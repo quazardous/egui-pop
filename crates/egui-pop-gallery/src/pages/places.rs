@@ -181,6 +181,14 @@ fn sections(state: &State) -> Vec<PlaceSection> {
         PlaceSection::new("services", "Services")
             .foldable(true)
             .items(accounts(state)),
+        // A kind icon with a state badge on it: a node, offline.
+        PlaceSection::new("nodes", "Nodes").foldable(true).item(
+            PlaceItem::new("nas", "NAS")
+                .icon("phosphor:hard-drives")
+                .icon_tip("Network node")
+                .badge_icon("phosphor:cloud-slash", "Offline")
+                .line("last seen 2 hours ago"),
+        ),
     ]
 }
 

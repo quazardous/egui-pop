@@ -89,6 +89,7 @@ To add an entry, give the item a doc line
 | Need | Use | What it is |
 |---|---|---|
 | a busy spinner | `Spinner`<br>`egui_pop::core::progress::Spinner` | A spinner, with a label after it; `Spinner::delayed` shows it only after `motion.spinner.delay`, and keeps it `motion.spinner.min`. |
+| a place shown by its kind with its state on it (a node glyph with an offline mark) | `.badge_icon(..)`<br>`egui_pop::api::files::places::PlaceItem::badge_icon` | A state badge on the corner of the kind icon: an icon of the icon registry (`phosphor:cloud-slash`) and its tooltip (`Offline`), the tooltip shown when the pointer is on the badge and said in the item's description. |
 | a place shown out of reach but still choosable (a folder of an offline volume) | `.dimmed(..)`<br>`egui_pop::api::files::places::PlaceItem::dimmed` | Drawn muted and said to be unavailable (see `PlaceItem::dimmed`): an offline volume's folders, still choosable. |
 | a progress bar | `ProgressBar`<br>`egui_pop::core::progress::ProgressBar` | A progress bar. |
 | a small circular progress | `Ring`<br>`egui_pop::core::progress::Ring` | A small circular progress: determinate (an arc from the top) or indeterminate (a turning arc). |
