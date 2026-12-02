@@ -328,6 +328,7 @@ Egui's built-ins in egui-pop's style, and restyled by a kit in a scope, values, 
   </tr>
   <tr>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/notes-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/notes-pop-dark.png" width="200" alt="notes-pop-dark"></a><br>notes-pop-dark</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/notices-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/notices-pop-dark.png" width="200" alt="notices-pop-dark"></a><br>notices-pop-dark</td>
   </tr>
 </table>
 
