@@ -45,6 +45,8 @@
 //!   panel behind a setting, a plugin;
 //! - [`dialogs`]: confirmations, forms, choices and notices, a plugin;
 //! - [`toasts`]: notices in a corner, with actions, a plugin;
+//! - [`notices`]: notice sites (a page's notes), routing policies,
+//!   command errors;
 //! - [`jobs`]: the host's background jobs followed from its journal
 //!   (each with an estimated overall fraction), their commands and the
 //!   `jobs` collector, a plugin; [`jobs_centre`]: the jobs as a panel
@@ -150,6 +152,7 @@ pub mod links;
 pub mod main_wake;
 pub mod menus;
 pub mod mounts;
+pub mod notices;
 pub mod paint_guard;
 pub mod palette;
 pub mod palettes;

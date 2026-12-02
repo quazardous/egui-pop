@@ -1455,6 +1455,8 @@ egui-pop-clipboard-text = text
 
 egui-pop-close = Close
 
+egui-pop-command-failed = { $command } did not work
+
 egui-pop-command-label = { $category }: { $title }
 
 egui-pop-command-with-change = { $title } { $change }
@@ -2109,6 +2111,8 @@ egui-pop-note-warning = Warning
 
 egui-pop-nothing-matches = Nothing matches.
 
+egui-pop-notice-close = Close: { $text }
+
 egui-pop-number-decrease = Decrease { $label }
 
 egui-pop-number-increase = Increase { $label }
@@ -2644,6 +2648,8 @@ egui-pop-tips-state-used = Its command was used
 egui-pop-toast-action-gone = Its plugin { $plugin } is disconnected
 
 egui-pop-toast-close = Close: { $text }
+
+egui-pop-toast-copy = Copy: { $text }
 
 egui-pop-toast-error = Error
 

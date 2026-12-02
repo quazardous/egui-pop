@@ -3,9 +3,9 @@
 How egui-pop shows a message in sentences: an error, a warning, a
 success, a piece of information. This page starts with the widget that
 draws one inside a page, then the model behind messages: one notice,
-raised once on the bus, kept by egui-pop's store. Which views show a
-notice (a toast, a note in its page, a list) is decided by a policy that
-comes in a later release.
+raised once on the bus, kept by egui-pop's store, and shown by the views
+a routing policy picks (a note in its page, a toast, the status bar's
+badge, the history); then how a command's failure becomes a notice.
 
 ## Note: a message inside a page
 
@@ -148,3 +148,140 @@ fn add_failed(app: &AppHandle, err: &std::io::Error) {
 
 `Note::from_notice` draws a notice as a note inside a page: its
 severity, headline, reason, hint, details, time and its actions' labels.
+
+## Routing: which views show a notice
+
+egui-pop gives the mechanism, the application the policy. Each notice
+raised is given to the routing policy, which answers a `Route`: the
+surfaces that show it (`egui_pop::api::notices`, from
+`egui_pop_model::notice::route`):
+
+- `Inline(place)`: a note in the page or panel that drew the notice site
+  of that place;
+- `Toast`: a toast, transient for information, success and warnings,
+  until closed for errors; it has a Copy button, and closing it marks the
+  notice seen;
+- `StatusBadge`: counted by the status bar's badge until seen (or, for a
+  condition, resolved);
+- `History`: the history of notices;
+- `Decisions`: a question for the user, handed to the application's
+  Decisions surface.
+
+egui-pop's listener `pop.notices.route` hears `pop.notice.raised` after
+the store and shows the notice on its route; `AppHandle::notice_route`
+reads the route a notice was given.
+
+### The default policy
+
+`default_route` (installed until the application gives its own):
+background work never pops up, and a user's own failure shows where it
+happened.
+
+| Notice | Surfaces |
+|---|---|
+| an ask (any origin) | Decisions, history |
+| a condition (any origin) | inline at its place when a site shows it, history; the badge when a warning or an error |
+| a user's error or warning | inline at its place when a site shows it, else a toast; history |
+| a user's information or success | a toast, history |
+| a background, node or system error or warning | the badge, history; never a toast |
+| a background, node or system information or success | history |
+
+A site "shows" a place while it is drawn: in its window's last pass or
+the current one.
+
+### An application's own policy
+
+A policy is a `NoticeRouting`: `route` picks the surfaces, `ask` hands a
+question routed to `Decisions` to the application's panel (egui-pop has
+none; by default it does nothing). A closure
+`Fn(&Notice, &RouteCx) -> Route` is a policy too. It runs on the thread
+that raised the notice: it must be quick and must not raise notices.
+
+```rust
+use egui_pop::api::AppHandle;
+use egui_pop::api::notices::{NoticeRouting, Route, RouteCx, default_route};
+use egui_pop::model::notice::{Kind, Notice};
+
+struct Policy;
+
+impl NoticeRouting for Policy {
+    fn route(&self, n: &Notice, cx: &RouteCx) -> Route {
+        // egui-pop's table, but a node's notices only in the history.
+        match n.node {
+            Some(_) => Route::none().history(),
+            None => default_route(n, cx),
+        }
+    }
+
+    fn ask(&self, n: &Notice) {
+        // Hand the question to the application's Decisions panel.
+        let _ = (n.kind == Kind::Ask, &n.headline);
+    }
+}
+
+fn install(app: &AppHandle) {
+    app.route_notices(Policy);
+}
+```
+
+### Notice sites
+
+A page or a panel calls `notice_site(ui, app, place)` where its notes
+belong. While it is drawn, the policy may route the notices of that place
+there; the site draws each as a `Note` (selectable, with Copy and
+Details), the newest three, marks them seen, runs their actions that name
+a command, and puts one away with its close button
+(`pop.notice.dismissed`). Admin forms draw the site of each section's page
+under its title, at `settings/<scope>/<section>`.
+
+### The badge
+
+`AppHandle::notice_badge` says what the status bar's badge counts: the
+notices routed to `StatusBadge` not seen yet (nor resolved), with the
+errors and warnings among them, and the list of them. The bell that shows
+it comes in a later release.
+
+## Commands that fail: `CommandError`
+
+A command's failure, structured (`egui_pop_model::commands::CommandError`,
+also in `egui_pop::api::notices`): a `headline`, a `reason`, a `hint`,
+`details` (the technical chain) and `user`, whether the headline is in
+the user's words.
+
+- `CommandError::new(headline)` is a failure told in the user's words
+  (`user` on), with `.reason`, `.hint` and `.details`.
+- A `String`, a `&str`, an `std::io::Error`, a `serde_json::Error` or a
+  boxed error (`anyhow::Error` converts to one with `.into()`) converts to
+  one whose headline is its text and whose `user` mark is off;
+  `CommandError::from_error` keeps an error's sources as its details.
+- Its `Display` is the headline, then `: ` and the reason: one made from a
+  text displays that text unchanged, and `String::from(err)` gives it
+  back, so command results that are still `Result<Json, String>` keep
+  working.
+
+A handler tells its failure in full with `Call::fail`, which keeps the
+structured error for the run and returns its text:
+
+```rust
+use egui_pop::api::Call;
+use egui_pop::api::notices::CommandError;
+use serde_json::Value as Json;
+
+fn add_node(call: &Call<'_>) -> Result<Json, String> {
+    Err(call.fail(
+        CommandError::new("cloudy was not added")
+            .reason("The network found no route to it.")
+            .hint("Check that cloudy is on and on the same network.")
+            .details("connect 192.168.1.12:7443: No route to host (os error 113)"),
+    ))
+}
+```
+
+`AppHandle::run_reported(command, args, place)` runs a command for the
+user as `run` does; if it fails, the failure is reported, as a notice
+from the user at `place`, and the policy shows it. A failure told in full
+gives its headline, reason, hint and details; any other gives "*Command*
+did not work" with its text under Details. Admin forms run their actions
+and their rows' fields this way, at their page's place, and a wizard's
+Finish at `settings/wizard/<id>`: an admin action that fails is never
+silent.

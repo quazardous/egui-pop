@@ -13,14 +13,26 @@
 //!
 //! egui-pop's one listener, [`NOTICE_STORE`], keeps the last notices
 //! raised ([`AppHandle::notices`]), bounded, marked seen or resolved,
-//! dismissed ones dropped. It runs on any thread. Which views show a
-//! notice (a toast, a note in its page, a list) is not decided here yet.
+//! dismissed ones dropped. It runs on any thread.
+//!
+//! Its second, [`NOTICE_ROUTE`], hears each notice once the store kept
+//! it and shows it where the application's policy says
+//! ([`AppHandle::route_notices`], egui-pop's
+//! [`default_route`](egui_pop_model::notice::route::default_route)
+//! otherwise): inline at a notice site ([`crate::notices::notice_site`]),
+//! a toast, the status bar's badge ([`AppHandle::notice_badge`]), the
+//! history, the Decisions surface ([`NoticeRouting::ask`]).
 
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, RwLock};
 
 use bus_contract::{Bus, ListenOpts, Point, PointId, PointKind};
 use egui_pop_core::lock;
-use egui_pop_model::notice::{Kept, Notice, NoticeId, NoticeIds, NoticeStore, points};
+use egui_pop_model::commands::CommandError;
+use egui_pop_model::ids::CommandId;
+use egui_pop_model::notice::route::{DefaultRouting, NoticeRouting, Route, RouteCx, Surface};
+use egui_pop_model::notice::{Kept, Notice, NoticeId, NoticeIds, NoticeStore, Severity, points};
+use serde_json::Value as Json;
 
 use super::{OWNER, emit_with};
 use crate::app::AppHandle;
@@ -77,43 +89,192 @@ pub const NOTICE_POINTS: [&str; 4] = [
 /// raised ([`AppHandle::notices`]).
 pub const NOTICE_STORE: &str = "pop.notices.store";
 
-/// The store the application's listener fills.
-pub(crate) type Store = Arc<Mutex<NoticeStore>>;
+/// egui-pop's listener of `pop.notice.raised` after the store: routes
+/// each notice to its views ([`AppHandle::route_notices`]).
+pub const NOTICE_ROUTE: &str = "pop.notices.route";
 
-/// Registers [`NOTICE_STORE`] on the notice points.
-pub(super) fn install(kernel: &dyn Bus, store: &Store) {
+/// A command run from a place, whose failure is reported there
+/// ([`AppHandle::run_reported`]).
+#[derive(Debug)]
+struct Reported {
+    command: CommandId,
+    args: Json,
+    place: String,
+}
+
+/// The notices' state, shared by the listeners (any thread) and the
+/// interface: the store, the policy, the routes given, the notice sites
+/// drawn, the toasts to show notices in.
+pub(crate) struct Hub {
+    pub(crate) store: Mutex<NoticeStore>,
+    policy: RwLock<Arc<dyn NoticeRouting>>,
+    /// The route each kept notice was given.
+    routes: Mutex<HashMap<NoticeId, Route>>,
+    /// Notices kept, waiting for the route listener, with their route.
+    routed: Mutex<VecDeque<(Notice, Route)>>,
+    /// The notice sites, by place: the window and pass each was last
+    /// drawn in.
+    sites: Mutex<HashMap<String, (egui::ViewportId, u64)>>,
+    /// The toasts, while the toasts plugin is connected.
+    pub(crate) toasts: Mutex<Option<crate::toasts::Toasts>>,
+    /// The interface, once it has one.
+    ctx: Arc<Mutex<Option<egui::Context>>>,
+    /// Runs whose failure is reported at a place, oldest first.
+    reported: Mutex<Vec<Reported>>,
+    /// Failures handlers told in full (`Call::fail`), by command.
+    failures: Mutex<Vec<(CommandId, CommandError)>>,
+}
+
+impl std::fmt::Debug for Hub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hub")
+            .field("store", &lock(&self.store).len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Hub {
+    pub(crate) fn new(ctx: Arc<Mutex<Option<egui::Context>>>) -> Self {
+        Self {
+            store: Mutex::default(),
+            policy: RwLock::new(Arc::new(DefaultRouting)),
+            routes: Mutex::default(),
+            routed: Mutex::default(),
+            sites: Mutex::default(),
+            toasts: Mutex::default(),
+            ctx,
+            reported: Mutex::default(),
+            failures: Mutex::default(),
+        }
+    }
+
+    fn policy(&self) -> Arc<dyn NoticeRouting> {
+        self.policy
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The places a notice site shows now: drawn in its window's last
+    /// pass or this one.
+    fn route_cx(&self) -> RouteCx {
+        let ctx = lock(&self.ctx).clone();
+        let sites = lock(&self.sites);
+        RouteCx::new(
+            sites
+                .iter()
+                .filter(|(_, (viewport, pass))| {
+                    ctx.as_ref()
+                        .is_none_or(|c| c.cumulative_pass_nr_for(*viewport) <= pass + 1)
+                })
+                .map(|(place, _)| place.clone()),
+        )
+    }
+
+    /// Keeps a notice raised and gives it its route.
+    fn keep(&self, mut n: Notice) {
+        {
+            let mut store = lock(&self.store);
+            if n.id.is_empty() {
+                n.id = store.next_id();
+            }
+            store.add(n.clone());
+        }
+        let route = self.policy().route(&n, &self.route_cx());
+        {
+            let mut routes = lock(&self.routes);
+            routes.insert(n.id.clone(), route.clone());
+            let store = lock(&self.store);
+            if routes.len() > store.len() {
+                routes.retain(|id, _| store.get(id).is_some());
+            }
+        }
+        lock(&self.routed).push_back((n, route));
+    }
+
+    /// Shows the next notice kept on its route's views.
+    fn show_next(&self) {
+        let Some((n, route)) = lock(&self.routed).pop_front() else {
+            return;
+        };
+        if route.has(&Surface::Toast) {
+            let toasts = lock(&self.toasts).clone();
+            if let Some(t) = toasts {
+                t.notify_notice(&n);
+            }
+        }
+        if route.has(&Surface::Decisions) {
+            self.policy().ask(&n);
+        }
+        if let Some(ctx) = lock(&self.ctx).as_ref() {
+            ctx.request_repaint();
+        }
+    }
+
+    pub(crate) fn route_of(&self, id: &NoticeId) -> Option<Route> {
+        lock(&self.routes).get(id).cloned()
+    }
+
+    /// Notes a notice site drawn.
+    pub(crate) fn site_drawn(&self, place: &str, viewport: egui::ViewportId, pass: u64) {
+        lock(&self.sites).insert(place.to_string(), (viewport, pass));
+    }
+
+    /// The notices kept whose route is inline at `place`, oldest first.
+    pub(crate) fn at(&self, place: &str) -> Vec<Kept> {
+        let routes = lock(&self.routes);
+        lock(&self.store)
+            .list()
+            .filter(|k| {
+                routes
+                    .get(&k.notice.id)
+                    .is_some_and(|r| r.inline_place() == Some(place))
+            })
+            .cloned()
+            .collect()
+    }
+}
+
+/// The notices' shared state.
+pub(crate) type Store = Arc<Hub>;
+
+/// Registers [`NOTICE_STORE`] on the notice points, and [`NOTICE_ROUTE`]
+/// after it on `pop.notice.raised`.
+pub(super) fn install(kernel: &dyn Bus, hub: &Store) {
     let mine = || ListenOpts::new().owner(OWNER);
     let listened = [
         {
-            let store = store.clone();
+            let hub = hub.clone();
             kernel.listen::<NoticeRaised>(NOTICE_STORE, mine(), move |n, _| {
-                let mut store = lock(&store);
-                let mut n = n.clone();
-                if n.id.is_empty() {
-                    n.id = store.next_id();
-                }
-                store.add(n);
+                hub.keep(n.clone());
                 Ok(())
             })
         },
         {
-            let store = store.clone();
+            let hub = hub.clone();
+            kernel.listen::<NoticeRaised>(NOTICE_ROUTE, mine().after(NOTICE_STORE), move |_, _| {
+                hub.show_next();
+                Ok(())
+            })
+        },
+        {
+            let hub = hub.clone();
             kernel.listen::<NoticeResolved>(NOTICE_STORE, mine(), move |m, _| {
-                lock(&store).resolve(&m.ids);
+                lock(&hub.store).resolve(&m.ids);
                 Ok(())
             })
         },
         {
-            let store = store.clone();
+            let hub = hub.clone();
             kernel.listen::<NoticeSeen>(NOTICE_STORE, mine(), move |m, _| {
-                lock(&store).see(&m.ids);
+                lock(&hub.store).see(&m.ids);
                 Ok(())
             })
         },
         {
-            let store = store.clone();
+            let hub = hub.clone();
             kernel.listen::<NoticeDismissed>(NOTICE_STORE, mine(), move |m, _| {
-                lock(&store).dismiss(&m.ids);
+                lock(&hub.store).dismiss(&m.ids);
                 Ok(())
             })
         },
@@ -131,16 +292,38 @@ fn now_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
+/// What the status bar's badge counts: the notices routed to it
+/// ([`Surface::StatusBadge`]) not seen yet, and for a condition not
+/// resolved yet.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct NoticeBadge {
+    /// How many of them are errors.
+    pub errors: usize,
+    /// How many of them are warnings.
+    pub warnings: usize,
+    /// Them, oldest first.
+    pub unseen: Vec<Kept>,
+}
+
+impl NoticeBadge {
+    /// How many notices it counts.
+    pub fn count(&self) -> usize {
+        self.unseen.len()
+    }
+}
+
 impl AppHandle {
     /// Raises a notice (`pop.notice.raised`): the one call for a message
     /// to the user. Given no id, it gets the next of the application's
-    /// (`n<seq>`); given no time, now. Its id.
+    /// (`n<seq>`); given no time, now. Its id. The routing policy
+    /// ([`AppHandle::route_notices`]) picks the views that show it.
     ///
     /// <div class="warning">Experimental: may change in any release
     /// (docs/stability.md).</div>
     pub fn report(&self, mut notice: Notice) -> NoticeId {
         if notice.id.is_empty() {
-            notice.id = lock(&self.0.bus.notices).next_id();
+            notice.id = lock(&self.0.bus.notices.store).next_id();
         }
         if notice.at_ms == 0 {
             notice.at_ms = now_ms();
@@ -180,6 +363,122 @@ impl AppHandle {
     /// <div class="warning">Experimental: may change in any release
     /// (docs/stability.md).</div>
     pub fn notices(&self) -> Vec<Kept> {
-        lock(&self.0.bus.notices).list().cloned().collect()
+        lock(&self.0.bus.notices.store).list().cloned().collect()
+    }
+
+    /// Installs the application's routing policy in place of egui-pop's
+    /// ([`default_route`](egui_pop_model::notice::route::default_route)):
+    /// it picks the views of each notice raised from now on. A closure
+    /// `Fn(&Notice, &RouteCx) -> Route` is one.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn route_notices(&self, policy: impl NoticeRouting + 'static) {
+        *self
+            .0
+            .bus
+            .notices
+            .policy
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(policy);
+    }
+
+    /// The route a kept notice was given.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn notice_route(&self, id: &NoticeId) -> Option<Route> {
+        self.0.bus.notices.route_of(id)
+    }
+
+    /// What the status bar's badge counts now.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn notice_badge(&self) -> NoticeBadge {
+        let hub = &self.0.bus.notices;
+        let routes = lock(&hub.routes);
+        let unseen: Vec<Kept> = lock(&hub.store)
+            .list()
+            .filter(|k| !k.seen && !k.resolved)
+            .filter(|k| {
+                routes
+                    .get(&k.notice.id)
+                    .is_some_and(|r| r.has(&Surface::StatusBadge))
+            })
+            .cloned()
+            .collect();
+        let of = |s: Severity| unseen.iter().filter(|k| k.notice.severity == s).count();
+        NoticeBadge {
+            errors: of(Severity::Error),
+            warnings: of(Severity::Warning),
+            unseen,
+        }
+    }
+
+    /// Runs a command for the user, as [`AppHandle::run`] does; if it
+    /// fails, its failure is reported (a [`CommandError`] made a notice,
+    /// origin user) at `place`, where the routing policy shows it (by
+    /// default, a note in the notice site of `place` if one is drawn,
+    /// else a toast). A failure is never silent.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn run_reported(&self, command: CommandId, args: Json, place: impl Into<String>) {
+        lock(&self.0.bus.notices.reported).push(Reported {
+            command: command.clone(),
+            args: args.clone(),
+            place: place.into(),
+        });
+        self.run(command, args);
+    }
+
+    /// Keeps the failure a handler told in full, for its command's
+    /// result (`Call::fail`).
+    pub(crate) fn keep_failure(&self, command: CommandId, err: CommandError) {
+        let mut f = lock(&self.0.bus.notices.failures);
+        f.retain(|(c, _)| *c != command);
+        f.push((command, err));
+    }
+
+    /// A command's result is in: its failure told in full is taken, and
+    /// for a run asked by [`AppHandle::run_reported`], a failure is
+    /// reported at its place.
+    pub(crate) fn settle_reported(
+        &self,
+        command: &CommandId,
+        args: &Json,
+        result: &Result<Json, String>,
+    ) {
+        let hub = &self.0.bus.notices;
+        let told = {
+            let mut f = lock(&hub.failures);
+            let at = f.iter().position(|(c, _)| c == command);
+            at.map(|i| f.remove(i).1)
+        };
+        let place = {
+            let mut r = lock(&hub.reported);
+            let at = r
+                .iter()
+                .position(|x| &x.command == command && &x.args == args);
+            at.map(|i| r.remove(i).place)
+        };
+        let (Some(place), Err(text)) = (place, result) else {
+            return;
+        };
+        let err = told
+            .filter(|e| e.to_string() == *text)
+            .unwrap_or_else(|| CommandError::from(text.as_str()));
+        let title = self
+            .command(command)
+            .map_or_else(|| command.to_string(), |c| self.command_title(&c));
+        let generic = egui_pop_core::strings::tr_args(
+            &self.egui(),
+            &crate::strings::COMMAND_FAILED,
+            &[("command", title.as_str())],
+        );
+        let mut notice = err.to_notice(generic).place(place);
+        notice = notice.subject(format!("command:{command}"));
+        self.report(notice);
     }
 }

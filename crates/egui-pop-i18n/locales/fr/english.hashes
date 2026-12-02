@@ -719,6 +719,7 @@ egui-pop-clipboard-paste-step 68b302286fe66b38
 egui-pop-clipboard-pasted-lossy cd19c2f1d8d60159
 egui-pop-clipboard-text 31de90ba8a547d64
 egui-pop-close 1f6b3eb35a454a53
+egui-pop-command-failed 1c51d93e01a5be61
 egui-pop-command-label f7db8091440d2b6d
 egui-pop-command-with-change a4dbe71ac8e01e89
 egui-pop-context-back-from-mode dee16941826a33ab
@@ -1046,6 +1047,7 @@ egui-pop-note-info 5d0c399e4eefe425
 egui-pop-note-success 4362ec580019d536
 egui-pop-note-warning b31f78108878cdd7
 egui-pop-nothing-matches 309c11f6f6ffe243
+egui-pop-notice-close 72005e84f54413f8
 egui-pop-number-decrease 9cb8cb2574be5f19
 egui-pop-number-increase dd3f6818b734855d
 egui-pop-number-not-a-number 6b164b961f394e8c
@@ -1314,6 +1316,7 @@ egui-pop-tips-state-dismissed c93549c903faef60
 egui-pop-tips-state-used 25c3094c635da74c
 egui-pop-toast-action-gone c779ea1f97616830
 egui-pop-toast-close 72005e84f54413f8
+egui-pop-toast-copy 70753270d1d2758b
 egui-pop-toast-error 1e732d4d496b57f9
 egui-pop-toast-info 5d0c399e4eefe425
 egui-pop-toast-success 3570446200466199

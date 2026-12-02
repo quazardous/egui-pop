@@ -262,7 +262,8 @@ impl Admin {
         if app.command(&id).is_none() {
             return Err(format!("no command `{command}`"));
         }
-        app.run(id, args.clone());
+        // Its failure shows once the wizard closed (a toast by default).
+        app.run_reported(id, args.clone(), format!("settings/wizard/{wizard}"));
         self.end_wizard(app);
         let done = json!({ "finished": wizard, "command": command, "args": args });
         *lock(&self.finished) = Some(done.clone());

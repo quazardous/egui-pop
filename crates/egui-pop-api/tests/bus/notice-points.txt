@@ -1,6 +1,7 @@
 pop.notice.raised
   1. pop.notices.store (owner egui_pop): nothing
-  2. test.heard (owner test): last
+  2. pop.notices.route (owner egui_pop): after pop.notices.store
+  3. test.heard (owner test): last
 pop.notice.resolved
   1. pop.notices.store (owner egui_pop): nothing
   2. test.heard (owner test): last

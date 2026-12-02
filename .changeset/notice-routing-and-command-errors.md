@@ -1,0 +1,6 @@
+---
+egui-pop-model: minor
+egui-pop-api: minor
+---
+
+Notices are routed: egui-pop gives the mechanism, the application the policy. A policy (`NoticeRouting`, or a closure, installed with `AppHandle::route_notices`) picks the surfaces of each notice raised: inline at its place, a toast, the status bar's badge, the history, the Decisions surface (handed to the policy's `ask`). egui-pop's default (`default_route`): background, node and system errors and warnings raise the badge and never a toast; a user's error or warning shows inline where a notice site shows its place, else as a toast; asks go to Decisions; conditions never toast; a user's information and success toast. New `notice_site(ui, app, place)` draws a place's notices as notes with Copy and a close button; admin forms draw one on each page. Toasts showing a notice have a Copy button, and closing one marks its notice seen. `AppHandle::notice_badge` gives the badge's counts and unseen notices, `AppHandle::notice_route` a notice's route. New `CommandError` (headline, reason, hint, details, `user`), converted from `String`, `&str`, io, JSON and boxed errors with its `Display` unchanged for a text; `Call::fail` tells a command's failure in full. `AppHandle::run_reported` reports a failing command at a place: admin forms' actions, rows' fields and wizards' Finish no longer fail silently.
