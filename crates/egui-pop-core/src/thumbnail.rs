@@ -45,6 +45,7 @@ pub struct Thumbnail {
     caption: Option<String>,
     selected: bool,
     size: Option<Vec2>,
+    passive: bool,
 }
 
 impl Thumbnail {
@@ -58,6 +59,7 @@ impl Thumbnail {
             caption: None,
             selected: false,
             size: None,
+            passive: false,
         }
     }
 
@@ -91,6 +93,16 @@ impl Thumbnail {
 
     pub fn selected(mut self, selected: bool) -> Thumbnail {
         self.selected = selected;
+        self
+    }
+
+    /// A picture only: drawn as usual, but it takes no click, drag or
+    /// keyboard focus, so the pointer reaches what is under it (a table
+    /// row, a list item that owns the click). It still senses the hover,
+    /// so a tooltip given to its response shows. Its accessible role is
+    /// an image, named by its label.
+    pub fn passive(mut self) -> Thumbnail {
+        self.passive = true;
         self
     }
 
@@ -130,14 +142,22 @@ impl Widget for Thumbnail {
                 vec2(96.0, 72.0)
             }
         });
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let sense = if self.passive {
+            Sense::hover()
+        } else {
+            Sense::click()
+        };
+        let (rect, response) = ui.allocate_exact_size(size, sense);
         let tokens = Tokens::of(ui.ctx());
         let kit = Kit::of(ui.ctx());
         // The kit's box (`thumbnail`): a selected thumbnail is not
         // hovered. Painted unclipped, so the focus ring outside it shows.
         let state = State::REST
             .with(State::SELECTED, self.selected)
-            .with(State::HOVER, response.hovered() && !self.selected)
+            .with(
+                State::HOVER,
+                response.hovered() && !self.selected && !self.passive,
+            )
             .with(State::FOCUS, crate::focus::shows_ring(&response));
         if response.has_focus() {
             crate::focus::own_ring(ui.ctx(), response.id);
@@ -197,7 +217,12 @@ impl Widget for Thumbnail {
         }
         let label = self.label;
         let selected = self.selected;
-        response.widget_info(move || WidgetInfo::selected(Role::Button, true, selected, &label));
+        let role = if self.passive {
+            Role::Image
+        } else {
+            Role::Button
+        };
+        response.widget_info(move || WidgetInfo::selected(role, true, selected, &label));
         response
     }
 }
