@@ -5,7 +5,8 @@ success, a piece of information. This page starts with the widget that
 draws one inside a page, then the model behind messages: one notice,
 raised once on the bus, kept by egui-pop's store, and shown by the views
 a routing policy picks (a note in its page, a toast, the status bar's
-badge, the history); then how a command's failure becomes a notice.
+bell, the Notices panel); how notices outlive the session; then how a
+command's failure becomes a notice.
 
 ## Note: a message inside a page
 
@@ -114,8 +115,9 @@ prefix:
 | `pop.notice.dismissed` | `{ "ids": [...] }` | the user put notices away |
 
 egui-pop's listener `pop.notices.store` keeps the last notices raised
-(200, oldest out first), marks them seen or resolved and drops the
-dismissed ones; it runs on any thread. A process holding the bus but no
+(500 and 30 days, oldest out first, errors not seen yet kept until seen:
+see [Persistence](#persistence)), marks them seen or resolved and drops
+the dismissed ones; it runs on any thread. A process holding the bus but no
 application publishes on the same points by name
 (`egui_pop_model::notice::points`); a notice raised without an id gets
 one from the store.
@@ -238,8 +240,92 @@ under its title, at `settings/<scope>/<section>`.
 
 `AppHandle::notice_badge` says what the status bar's badge counts: the
 notices routed to `StatusBadge` not seen yet (nor resolved), with the
-errors and warnings among them, and the list of them. The bell that shows
-it comes in a later release.
+errors and warnings among them, and the list of them. The bell shows it
+([below](#the-bell-and-the-notices-panel)).
+
+## The bell and the Notices panel
+
+`NoticesPlugin` (`egui_pop::api::notices`, opt-in: add it to the
+builder) brings the history of notices into view.
+
+```rust
+use egui_pop::api::App;
+use egui_pop::api::notices::NoticesPlugin;
+
+let app = App::builder()
+    .plugin(NoticesPlugin::default())
+    .build(&egui_pop::egui::Context::default())
+    .unwrap();
+# let _ = app;
+```
+
+### The bell
+
+An item of the status bar (the `app.status-bar` zone, block
+`egui_pop.notices.bell`): the notification symbol, and on its corner the
+count of the errors and warnings not seen yet (the badge's), red when one
+is an error, amber for warnings only, hidden at zero. Its tooltip says
+them in words: "1 error, 1 warning not yet seen", or "No new errors or
+warnings". A click opens the Notices panel, or gives it the keyboard when
+it is open.
+
+For screen readers it is a button named "Notices" with its count
+("Notices, 2"); when the count rises, its tooltip's words are announced
+politely. `notices::bell(ui, app)` draws it anywhere else
+(`NoticesPlugin::without_bell` leaves the status bar alone).
+
+### The Notices panel
+
+A workbench panel (`PANEL_NOTICES`, `egui_pop.notices`), closed until
+the bell or the application opens it, docked at the bottom by default,
+dockable and floatable like the others. It lists every notice the store
+keeps: the unresolved ones first, newest first, then the conditions that
+ended. Each row says the severity (its symbol, named), the time (UTC, to
+the minute), the origin (the node's name for a notice from another node)
+and the headline, in bold while not seen. A resolved condition is dimmed,
+with the "Resolved" symbol. A click on a row opens its `Note` under it
+(`Note::from_notice`): the reason, the hint, the details folded under
+"Details", Copy, and the actions (those naming a command run it); a
+second click closes it. Its close button dismisses the notice
+(`pop.notice.dismissed`).
+
+- **Filters**: severity, origin (you, background, other nodes, system),
+  node (when notices come from nodes) and a search over the headline,
+  reason, hint, details and node (case ignored). `notices::Filter` and
+  `notices::listed` give the same list in code.
+- **Mark all seen** marks every notice kept seen, listed or not.
+- **Copy all** copies the notices listed, as each note's Copy writes it
+  (headline, reason, hint, then under `---` the details and the time),
+  separated by a `=====` line: ready for a bug report
+  (`notices::copy_all_text`).
+- **Clear seen** dismisses the notices seen, but a condition still going
+  on.
+
+Drawing the panel marks the notices it lists seen (`pop.notice.seen`):
+opening it clears the bell's count. `notices::panel(ui, app)` draws its
+content anywhere; `notices::panel_preview` draws it without marking
+anything seen.
+
+## Persistence
+
+With a persistence directory (`AppBuilder::persist`), the notices kept
+are saved in the `notices` document (`notices.json`, written about a
+second after a change and by `App::save`, with the backup every
+document has) and read back at the next start: each notice, whether it
+was seen or resolved, the route it was given (so the bell counts the
+same), and the next id, so new notices never take a saved one's.
+
+- **Bounds**: the store keeps at most 500 notices and none older than 30
+  days, whichever keeps fewer; the oldest leave first. An error not seen
+  yet stays past both until it is seen. `AppHandle::set_notice_limits`
+  changes the two bounds.
+- **Versions**: the document has a `version` (1) and a `kind`
+  (`notices`); a file without a version reads as version 1, a missing
+  file is a first start, and a file that cannot be read (nor its
+  backup) is logged and replaced at the next save: the application
+  starts with no notices.
+- Notices raised before the file is read (a plugin's, at start) come
+  after the saved ones.
 
 ## Commands that fail: `CommandError`
 

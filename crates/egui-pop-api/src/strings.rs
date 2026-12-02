@@ -771,6 +771,59 @@ pub const COMMAND_FAILED: StrKey =
     StrKey::new("egui-pop-command-failed", "{ $command } did not work");
 /// A notice site's close button, as the screen reader says it.
 pub const NOTICE_CLOSE: StrKey = StrKey::new("egui-pop-notice-close", "Close: { $text }");
+/// The Notices panel's title, and the bell's name.
+pub const NOTICES_TITLE: StrKey = StrKey::new("egui-pop-notices-title", "Notices");
+/// One error, in the bell's tooltip.
+pub const NOTICES_ERRORS_ONE: StrKey = StrKey::new("egui-pop-notices-errors-one", "1 error");
+/// Errors, in the bell's tooltip.
+pub const NOTICES_ERRORS: StrKey = StrKey::new("egui-pop-notices-errors", "{ $count } errors");
+/// One warning, in the bell's tooltip.
+pub const NOTICES_WARNINGS_ONE: StrKey = StrKey::new("egui-pop-notices-warnings-one", "1 warning");
+/// Warnings, in the bell's tooltip.
+pub const NOTICES_WARNINGS: StrKey =
+    StrKey::new("egui-pop-notices-warnings", "{ $count } warnings");
+/// The bell's tooltip: the errors and warnings not seen yet.
+pub const NOTICES_UNSEEN: StrKey =
+    StrKey::new("egui-pop-notices-unseen", "{ $counts } not yet seen");
+/// The bell's tooltip with nothing new.
+pub const NOTICES_NONE_UNSEEN: StrKey =
+    StrKey::new("egui-pop-notices-none-unseen", "No new errors or warnings");
+/// The Notices panel with nothing kept.
+pub const NOTICES_EMPTY: StrKey = StrKey::new("egui-pop-notices-empty", "No notices.");
+/// The Notices panel's severity filter.
+pub const NOTICES_SEVERITY: StrKey = StrKey::new("egui-pop-notices-severity", "Severity");
+/// No severity filter.
+pub const NOTICES_ALL_SEVERITIES: StrKey =
+    StrKey::new("egui-pop-notices-all-severities", "All severities");
+/// The Notices panel's origin filter.
+pub const NOTICES_ORIGIN: StrKey = StrKey::new("egui-pop-notices-origin", "Origin");
+/// No origin filter.
+pub const NOTICES_ALL_ORIGINS: StrKey = StrKey::new("egui-pop-notices-all-origins", "All origins");
+/// The Notices panel's node filter.
+pub const NOTICES_NODE: StrKey = StrKey::new("egui-pop-notices-node", "Node");
+/// No node filter.
+pub const NOTICES_ALL_NODES: StrKey = StrKey::new("egui-pop-notices-all-nodes", "All nodes");
+/// The Notices panel's search field.
+pub const NOTICES_SEARCH: StrKey = StrKey::new("egui-pop-notices-search", "Search notices");
+/// A notice from the user's own action.
+pub const NOTICES_ORIGIN_USER: StrKey = StrKey::new("egui-pop-notices-origin-user", "You");
+/// A notice from background work.
+pub const NOTICES_ORIGIN_BACKGROUND: StrKey =
+    StrKey::new("egui-pop-notices-origin-background", "Background");
+/// A notice from another node.
+pub const NOTICES_ORIGIN_NODE: StrKey = StrKey::new("egui-pop-notices-origin-node", "Other nodes");
+/// A notice from the system.
+pub const NOTICES_ORIGIN_SYSTEM: StrKey = StrKey::new("egui-pop-notices-origin-system", "System");
+/// Marks every notice seen.
+pub const NOTICES_MARK_SEEN: StrKey = StrKey::new("egui-pop-notices-mark-seen", "Mark all seen");
+/// Copies the notices listed, as text for a bug report.
+pub const NOTICES_COPY_ALL: StrKey = StrKey::new("egui-pop-notices-copy-all", "Copy all");
+/// Puts away the notices seen.
+pub const NOTICES_CLEAR_SEEN: StrKey = StrKey::new("egui-pop-notices-clear-seen", "Clear seen");
+/// A row's button putting its notice away.
+pub const NOTICES_DISMISS: StrKey = StrKey::new("egui-pop-notices-dismiss", "Dismiss: { $text }");
+/// The symbol of a condition that ended.
+pub const NOTICES_RESOLVED: StrKey = StrKey::new("egui-pop-notices-resolved", "Resolved");
 /// Why a toast's action is greyed: its command went with its plugin.
 pub const TOAST_ACTION_GONE: StrKey = StrKey::new(
     "egui-pop-toast-action-gone",
@@ -1991,6 +2044,30 @@ pub const ALL: &[StrKey] = &[
     TOAST_COPY,
     COMMAND_FAILED,
     NOTICE_CLOSE,
+    NOTICES_TITLE,
+    NOTICES_ERRORS_ONE,
+    NOTICES_ERRORS,
+    NOTICES_WARNINGS_ONE,
+    NOTICES_WARNINGS,
+    NOTICES_UNSEEN,
+    NOTICES_NONE_UNSEEN,
+    NOTICES_EMPTY,
+    NOTICES_SEVERITY,
+    NOTICES_ALL_SEVERITIES,
+    NOTICES_ORIGIN,
+    NOTICES_ALL_ORIGINS,
+    NOTICES_NODE,
+    NOTICES_ALL_NODES,
+    NOTICES_SEARCH,
+    NOTICES_ORIGIN_USER,
+    NOTICES_ORIGIN_BACKGROUND,
+    NOTICES_ORIGIN_NODE,
+    NOTICES_ORIGIN_SYSTEM,
+    NOTICES_MARK_SEEN,
+    NOTICES_COPY_ALL,
+    NOTICES_CLEAR_SEEN,
+    NOTICES_DISMISS,
+    NOTICES_RESOLVED,
     TOAST_ACTION_GONE,
     JOBS_ACTIVE,
     JOBS_ACTIVE_PERCENT,

@@ -40,7 +40,7 @@ use pages::story::PagePlugin;
 pub const TITLE: &str = "egui-pop gallery";
 
 /// The pages, as named on the command line.
-pub const PAGES: [&str; 76] = [
+pub const PAGES: [&str; 77] = [
     "overview",
     "tokens",
     "builtins",
@@ -50,6 +50,7 @@ pub const PAGES: [&str; 76] = [
     "icons",
     "indicators",
     "notes",
+    "notices",
     "sections",
     "folds",
     "motion",
@@ -499,6 +500,8 @@ pub fn builder(options: &Options) -> AppBuilder {
         .plugin(pages::strips::StripsPage)
         .plugin(jobs_plugin(&jobs_sim))
         .plugin(pages::jobs::JobsPage { sim: jobs_sim })
+        .plugin(pages::notices::plugin())
+        .plugin(pages::notices::NoticesPage)
         // A showcase for developers: devtools and the inspect mode are
         // there from the start, not behind a setting to find first.
         .plugin(

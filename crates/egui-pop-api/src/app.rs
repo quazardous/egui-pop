@@ -5066,6 +5066,10 @@ struct Removed {
     undo: Vec<egui_pop_model::values::DroppedSteps>,
 }
 
+/// The document the notices are saved in, under the persistence
+/// directory.
+pub(crate) const NOTICES_DOC: &str = "notices";
+
 /// What the debounced saving of the settings and the keymap last saw
 /// (the layout is saved on `pop.layout.changed`).
 #[derive(Debug, Default)]
@@ -5074,6 +5078,8 @@ struct AutoSave {
     store_seq: std::cell::Cell<Option<u64>>,
     /// The rebuild count when the keymap was last offered.
     rebuilds: std::cell::Cell<Option<u64>>,
+    /// The notice store's revision last offered.
+    notices_rev: std::cell::Cell<Option<u64>>,
 }
 
 /// Saves the layout to the document the host names now, through the
@@ -7017,6 +7023,19 @@ impl App {
                 format!("{e}: the default keys are used"),
             ),
         }
+        // The notices kept by the last session (docs/notices.md,
+        // "Persistence"): a missing file is a first start, an unreadable
+        // one is left for the next save to replace.
+        match p.load::<egui_pop_model::notice::NoticesDoc>(
+            NOTICES_DOC,
+            &egui_pop_model::notice::notices_schema(),
+        ) {
+            Ok(Some(read)) => self.handle.0.bus.notices.restore(&read.value),
+            Ok(None) => {}
+            Err(e) => {
+                log::warn!(target: "egui_pop", "the notices could not be read: {e}");
+            }
+        }
     }
 
     /// Saves now the settings, the user's keymap (when a directory was
@@ -7038,6 +7057,7 @@ impl App {
             }),
             _ => Ok(()),
         };
+        self.offer_notices();
         let mut flushed = Ok(());
         for (_, r) in self.handle.flush_documents() {
             if let Err(e) = r {
@@ -7084,7 +7104,24 @@ impl App {
             .store_seq
             .set(Some(lock(&self.handle.0.store).seq()));
         self.autosave.rebuilds.set(Some(self.rebuilds));
+        let notices = &self.handle.0.bus.notices;
+        if let Some(text) = notices.doc_text() {
+            self.handle.saved_already(NOTICES_DOC, &text);
+        }
+        self.autosave.notices_rev.set(Some(notices.rev()));
         self.layout_baseline();
+    }
+
+    /// Offers the notices to the debounced writer when they changed.
+    fn offer_notices(&self) {
+        let notices = &self.handle.0.bus.notices;
+        let rev = notices.rev();
+        if self.autosave.notices_rev.get() != Some(rev) {
+            self.autosave.notices_rev.set(Some(rev));
+            if let Some(text) = notices.doc_text() {
+                self.handle.save_later(NOTICES_DOC, text);
+            }
+        }
     }
 
     /// The layout as it stands is the one on disk (just loaded or saved).
@@ -7112,6 +7149,7 @@ impl App {
                 self.handle.save_later("keymap", keymap);
             }
         }
+        self.offer_notices();
         let due = {
             let mut w = self.handle.0.writer.borrow_mut();
             match w.as_mut() {

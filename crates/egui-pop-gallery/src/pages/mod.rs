@@ -44,6 +44,7 @@ pub mod motion;
 pub mod navigator;
 pub mod node_graph;
 pub mod notes;
+pub mod notices;
 pub mod overview;
 pub mod palettes;
 pub mod placeholders;

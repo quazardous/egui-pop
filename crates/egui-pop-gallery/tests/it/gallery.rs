@@ -6288,6 +6288,36 @@ fn the_layout_by_role_page_in_the_light_theme() {
 }
 
 #[test]
+fn the_notices_page_shows_the_bell_and_the_panel() {
+    use egui::accesskit::Role;
+    let mut h = harness(options("pop-dark", Density::Comfortable, "notices"));
+    h.run();
+    h.page_shot("notices-pop-dark");
+    // The bell, as a button; the preview leaves the notices unseen.
+    assert!(
+        h.query_all_by_role(Role::Button)
+            .filter_map(|n| n.accesskit_node().label())
+            .any(|l| l.starts_with("Notices")),
+        "the bell"
+    );
+    // Every severity and origin, newest first; the resolved condition
+    // last, with its symbol.
+    for headline in [
+        "The backup could not reach cloudy",
+        "3 files were skipped",
+        "Backup of 2,431 photos finished",
+        "Catalogue re-indexed",
+        "cloudy is offline",
+    ] {
+        h.get_by_label(headline);
+    }
+    assert!(h.query_by_label("Resolved").is_some());
+    let y = |label: &str| h.get_by_label(label).rect().min.y;
+    assert!(y("The backup could not reach cloudy") < y("Catalogue re-indexed"));
+    assert!(y("Catalogue re-indexed") < y("cloudy is offline"));
+}
+
+#[test]
 fn the_notes_page_shows_every_severity_wrapped_and_copyable() {
     let mut h = harness(options("pop-dark", Density::Comfortable, "notes"));
     h.run();
