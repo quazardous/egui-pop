@@ -8,6 +8,52 @@ egui minor. Each crate has its own version
 names the crate it changes, and a release lists the versions it
 publishes.
 
+## 0.25.1 (2026-12-02)
+
+Published: egui-pop-model 0.16.1, egui-pop-core 0.21.1, egui-pop-api 0.23.1, egui-pop-test 0.24.1, egui-pop-viewport 0.21.1, egui-pop-i18n 0.23.1, egui-pop-views 0.24.1, egui-pop 0.25.1.
+
+### Features
+
+- egui-pop-views: The library's search filter reads quoted values: `tag:"New York"` (or
+  `#"New York"`) is one tag, its spaces kept as typed, with `\"` for a
+  quote and `\\` for a backslash before a quote. `Filter::to_text` writes
+  a filter back as text that `Filter::parse` reads as it was (a recent
+  search kept as text), and `filter::split_terms`, `read_value` and
+  `value_text` give the grammar to applications writing their own terms.
+  Unquoted input reads as before; a quoted phrase among the words is
+  searched whole.
+- egui-pop-api, egui-pop-core, egui-pop-viewport, egui-pop-views: A focus ring shows only when the keyboard is in use, by the web's `:focus-visible` rule: one flag per window turns on at Tab, Shift+Tab, an arrow, Home, End, Page Up or Page Down (or a focus moved without the pointer) and off at any press of the pointer. A click on the thumbnail grid, a list or a table no longer rings the whole view around the selected cell; an arrow brings the ring back. Every ring egui-pop draws follows it (the kit's `focus` state, views, grids, the file browser, the workbench's tabs and bars, the graph, the viewport and its tools); text inputs keep showing their focus. Where the keyboard goes and the focus AccessKit reports do not change. New `focus::shows_ring` tells a widget of your own whether to draw its ring.
+- egui-pop-api, egui-pop-core: New `Note` (`core::note`): a message in sentences inside a page. Its severity's symbol is named by its severity; its headline, reason and hint wrap and can be selected; its technical details fold; Copy copies all of it with the time; it is an alert or a status for screen readers, announced when it appears. Admin forms draw their callouts, long or failed status read-outs, store errors, list errors and wizard problems as notes, where a badge cut them off and could not be selected; a long toned list title or cell is a compact note.
+- egui-pop-api, egui-pop-model: A notice's action may carry the arguments its command runs with
+  (`Notice::action_with`, `NoticeAction::with_args`): "Undo this restore",
+  "Show these photos". They are kept with the notice and saved in
+  `notices.json` (left out when there are none, so older files read as
+  before), and a toast, a notice site or the Notices panel runs the command
+  with them. `AppHandle::take_failure` gives the code that ran a command
+  the failure of its last run as a `CommandError`: the headline, reason,
+  hint and details its handler told with `Call::fail`, where the run's
+  result gives only the text.
+- egui-pop-api, egui-pop-core, egui-pop-model: Notices: one message for people, raised once. New `egui_pop_model::notice` (without egui, so a headless service or node raises the same fact): a `Notice` with an id, a time, a severity (info, success, warning, error), a kind (event, condition, ask), an origin (user, background, node, system), a headline, reason, hint and copyable details, its actions, a subject, a place and, for a remote notice, its node; a stable, versioned JSON shape; and a bounded `NoticeStore`. On the bus, `pop.notice.raised`, `pop.notice.resolved`, `pop.notice.seen` and `pop.notice.dismissed`, kept by egui-pop's `pop.notices.store` listener. New `AppHandle::report` raises a notice and returns its id; `resolve_notice`, `see_notice` and `dismiss_notice` say the others, `notices` reads the store. New `Note::from_notice` draws a notice as an inline note. Which views show a notice is not decided yet.
+- egui-pop-api, egui-pop-model: Notices are routed: egui-pop gives the mechanism, the application the policy. A policy (`NoticeRouting`, or a closure, installed with `AppHandle::route_notices`) picks the surfaces of each notice raised: inline at its place, a toast, the status bar's badge, the history, the Decisions surface (handed to the policy's `ask`). egui-pop's default (`default_route`): background, node and system errors and warnings raise the badge and never a toast; a user's error or warning shows inline where a notice site shows its place, else as a toast; asks go to Decisions; conditions never toast; a user's information and success toast. New `notice_site(ui, app, place)` draws a place's notices as notes with Copy and a close button; admin forms draw one on each page. Toasts showing a notice have a Copy button, and closing one marks its notice seen. `AppHandle::notice_badge` gives the badge's counts and unseen notices, `AppHandle::notice_route` a notice's route. New `CommandError` (headline, reason, hint, details, `user`), converted from `String`, `&str`, io, JSON and boxed errors with its `Display` unchanged for a text; `Call::fail` tells a command's failure in full. `AppHandle::run_reported` reports a failing command at a place: admin forms' actions, rows' fields and wizards' Finish no longer fail silently.
+- egui-pop-api, egui-pop-model: The history of notices in view, and kept between sessions. New `NoticesPlugin` (`egui_pop::api::notices`) adds a bell to the status bar, counting the errors and warnings not seen yet (red for an error, its tooltip in words, announced politely as it rises), and the Notices panel, closed by default: every notice kept, unresolved first and newest first, filtered by severity, origin and node or searched, a row opening its note with details, Copy and actions; Mark all seen, Copy all (the list as text for a bug report), Clear seen and dismiss. The store keeps 500 notices and 30 days, errors not seen yet until seen (`set_notice_limits`), and is saved in the `notices` document with the app's state.
+- egui-pop-api: A place can show its kind and its state at once: `PlaceItem::badge_icon`
+  puts a small state icon (a struck cloud for an offline node) on the
+  corner of the kind icon, and `PlaceItem::icon_tip` names the kind icon.
+  Each shows its own tooltip under the pointer, and both are said in the
+  item's description, what the place is before how it is.
+- egui-pop-core, egui-pop-views: A data table's column header can be an icon: `DataTable::header_icon`
+  shows a registry icon with a tooltip in the title's place, for a narrow
+  column of states. The title stays the header's name for screen readers,
+  and sorting is unchanged. `SortHeader::show_icon` draws such a header.
+- egui-pop-core: `Thumbnail::passive`: a thumbnail drawn as a picture only, taking no
+  click, drag or focus, so a table row or a list item under it keeps
+  them; its hover tooltip still shows, and it is said as an image.
+
+### Fixes
+
+- egui-pop-core: The note's wall clock comes from `web-time` on the web only; native builds use `std::time`, so a view or an editor built without its default features keeps its dependency count.
+- egui-pop-api, egui-pop-test: A dialog's buttons can take one order in a whole context, over the platform's (`ButtonOrder::pin`, `ButtonOrder::of`): a test pins it, and its pictures and keyboard walks are the same on Windows and under KDE as elsewhere. The in-app picker writes a path without a drive (a `MemoryFs`'s, as `/demo/Photos`) with `/` on every system, in the folder's readout and as the root's crumb, where Windows showed `\`. On Windows and macOS the test kit's shared wgpu device no longer tries Vulkan alone first: its caught failure, "No adapter found", no longer shows in every failing test's output.
+
 ## 0.25.0 (2026-12-01)
 
 Published: egui-pop-model 0.16.0, egui-pop-core 0.21.0, egui-pop-api 0.23.0, egui-pop-test 0.24.0, egui-pop-viewport 0.21.0, egui-pop-i18n 0.23.0, egui-pop-agent 0.18.0, egui-pop-editors 0.23.0, egui-pop-platform 0.23.0, egui-pop-views 0.24.0, egui-pop-imaging 0.23.0, egui-pop 0.25.0.
