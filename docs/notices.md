@@ -76,14 +76,16 @@ raises the same fact as the interface:
 - a **headline**, and optionally a **reason**, a **hint** and
   **details** (the technical chain, copyable; `details_from` writes an
   error and its sources);
-- its **actions** (an id and a label each);
+- its **actions**: an id and a label each, and optionally the
+  **arguments** its command runs with (`.action_with(id, label, args)`,
+  a JSON value: "Undo *this* restore" with `{"restore": 7}`);
 - a **subject** (what it is about: `node:cloudy`, `job:backup-7`) and a
   **place** (where it happened in the interface:
   `settings/storage/nodes`).
 
 Its JSON shape is stable: fields are added, never renamed, empty ones are
-left out, and `v` (`egui_pop_model::notice::VERSION`) rises if a field
-changes meaning.
+left out (an action without arguments writes no `args`), and `v`
+(`egui_pop_model::notice::VERSION`) rises if a field changes meaning.
 
 ```json
 {
@@ -96,7 +98,9 @@ changes meaning.
   "headline": "cloudy was not added",
   "reason": "The network found no route to it.",
   "details": "cannot enrol with cloudy: connect: No route to host (os error 113)",
-  "actions": [{ "id": "nodes.add", "label": "Try again" }],
+  "actions": [
+    { "id": "nodes.add", "label": "Try again", "args": { "node": "cloudy" } }
+  ],
   "subject": "node:cloudy",
   "place": "settings/storage/nodes"
 }
@@ -150,6 +154,29 @@ fn add_failed(app: &AppHandle, err: &std::io::Error) {
 
 `Note::from_notice` draws a notice as a note inside a page: its
 severity, headline, reason, hint, details, time and its actions' labels.
+
+### Actions with arguments
+
+An action names a command, and may carry the arguments it runs with: the
+notice says which restore to undo, which photos to show, which failure a
+bug report is about. The arguments are stored with the notice, saved with
+it in `notices.json`, and given to the command when the action runs,
+wherever it is shown: a toast's button, a notice site's or the Notices
+panel's note. An action without arguments runs its command with `null`.
+
+```rust
+use egui_pop::api::AppHandle;
+use egui_pop::model::notice::Notice;
+use serde_json::json;
+
+fn restored(app: &AppHandle, restore: u64, photos: &[u64]) {
+    app.report(
+        Notice::success(format!("{} photos restored", photos.len()))
+            .action_with("restore.undo", "Undo", json!({ "restore": restore }))
+            .action_with("library.show", "Show them", json!({ "photos": photos })),
+    );
+}
+```
 
 ## Routing: which views show a notice
 
@@ -320,7 +347,9 @@ same), and the next id, so new notices never take a saved one's.
   yet stays past both until it is seen. `AppHandle::set_notice_limits`
   changes the two bounds.
 - **Versions**: the document has a `version` (1) and a `kind`
-  (`notices`); a file without a version reads as version 1, a missing
+  (`notices`); a file without a version reads as version 1 (so does
+  one written before actions had arguments: an action without `args`
+  runs with `null`), a missing
   file is a first start, and a file that cannot be read (nor its
   backup) is logged and replaced at the next save: the application
   starts with no notices.
@@ -362,6 +391,41 @@ fn add_node(call: &Call<'_>) -> Result<Json, String> {
     ))
 }
 ```
+
+### The failure, for the code that ran the command
+
+A command's result is still `Result<Json, String>`: `App::run` and the
+host's dispatch give the failure's text only. `AppHandle::take_failure(&command)`
+gives the rest, once the result is in: the `CommandError` of the
+command's last failed run, as its handler told it with `Call::fail`
+(headline, reason, hint, details, `user` on), or one made from the text
+of any other failure (`user` off). It is taken: a second call returns
+`None`, and a run of the command that succeeds clears it. An application
+that reports failures itself (its own words, its own actions) reads it
+instead of parsing the text:
+
+```rust
+use egui_pop::api::App;
+use egui_pop::model::commands::Origin;
+use egui_pop::model::ids::CommandId;
+
+fn add_node(app: &mut App, add: &CommandId) {
+    if let Some(Err(_)) = app.run(add, serde_json::json!({}), Origin::User).now()
+        && let Some(err) = app.handle().take_failure(add)
+    {
+        let notice = err
+            .to_notice("cloudy was not added")
+            .action_with("bug.report", "Report a bug", serde_json::json!({ "command": add }));
+        app.handle().report(notice);
+    }
+}
+```
+
+A command run with `AppHandle::run` (before the next frame) or whose
+reply comes later (`Reply::Later`) has its failure there once its result
+arrived.
+
+### Reported where it was asked
 
 `AppHandle::run_reported(command, args, place)` runs a command for the
 user as `run` does; if it fails, the failure is reported, as a notice

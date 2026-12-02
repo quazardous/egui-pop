@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+use serde_json::{Value as Json, json};
+
 use egui_pop_model::notice::{
     Kind, Notice, NoticeId, NoticeIds, NoticeStore, Origin, Severity, VERSION,
 };
@@ -220,4 +222,55 @@ fn the_notices_document_round_trips_and_tolerates_old_files() {
             .load::<NoticesDoc>(r#"{"kind": "keymap"}"#)
             .is_err()
     );
+}
+
+#[test]
+fn an_action_keeps_its_arguments_and_a_version_1_file_without_them_reads() {
+    use egui_pop_model::notice::{NoticesDoc, notices_schema};
+    let n = Notice::info("Restored 3 photos")
+        .action("restore.undo", "Undo")
+        .action_with("restore.undo", "Undo this restore", json!({ "restore": 7 }));
+    // An action without arguments writes no `args`: its shape is unchanged.
+    let text = serde_json::to_string(&n).unwrap();
+    assert_eq!(text.matches("\"args\"").count(), 1, "{text}");
+    let back: Notice = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.actions[0].args, Json::Null);
+    assert_eq!(back.actions[1].args, json!({ "restore": 7 }));
+    // Saved in the notices document and read back with them.
+    let mut store = NoticeStore::default();
+    let id = store.next_id();
+    store.add(n.id(id).at_ms(DAY_MS));
+    let saved = notices_schema().save(&store.to_doc()).unwrap();
+    let doc = notices_schema().load::<NoticesDoc>(&saved).unwrap().value;
+    assert_eq!(
+        doc.notices[0].notice.actions[1].args,
+        json!({ "restore": 7 })
+    );
+    // A version 1 file written before actions had arguments.
+    let old = r#"{
+  "version": 1,
+  "kind": "notices",
+  "notices": [
+    {
+      "notice": {
+        "v": 1,
+        "id": "n1",
+        "at_ms": 1796121723000,
+        "severity": "error",
+        "headline": "cloudy was not added",
+        "actions": [{ "id": "nodes.add", "label": "Try again" }]
+      },
+      "seen": true
+    }
+  ],
+  "next": 2
+}"#;
+    let doc = notices_schema().load::<NoticesDoc>(old).unwrap();
+    assert_eq!(doc.from_version, 1);
+    let a = &doc.value.notices[0].notice.actions[0];
+    assert_eq!(
+        (a.id.as_str(), a.label.as_str()),
+        ("nodes.add", "Try again")
+    );
+    assert_eq!(a.args, Json::Null);
 }

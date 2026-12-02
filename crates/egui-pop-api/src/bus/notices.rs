@@ -125,6 +125,9 @@ pub(crate) struct Hub {
     reported: Mutex<Vec<Reported>>,
     /// Failures handlers told in full (`Call::fail`), by command.
     failures: Mutex<Vec<(CommandId, CommandError)>>,
+    /// The last failure of each command, once its result is in, until
+    /// taken ([`AppHandle::take_failure`]).
+    settled: Mutex<HashMap<CommandId, CommandError>>,
 }
 
 impl std::fmt::Debug for Hub {
@@ -147,6 +150,7 @@ impl Hub {
             ctx,
             reported: Mutex::default(),
             failures: Mutex::default(),
+            settled: Mutex::default(),
         }
     }
 
@@ -518,9 +522,41 @@ impl AppHandle {
         f.push((command, err));
     }
 
-    /// A command's result is in: its failure told in full is taken, and
-    /// for a run asked by [`AppHandle::run_reported`], a failure is
-    /// reported at its place.
+    /// The failure of `command`'s last run, structured, once its result
+    /// is in: the [`CommandError`] its handler told with `Call::fail`
+    /// (headline, reason, hint, details), or one made from the text of
+    /// any other failure (`user` off). Taken: a second call returns
+    /// `None`, and a run that succeeds clears it.
+    ///
+    /// [`App::run`](crate::App::run) and [`AppHandle::run`] give a
+    /// failure's text only (`Result<Json, String>`); this gives the rest,
+    /// for an application that reports the failure itself:
+    ///
+    /// ```
+    /// # use egui_pop_api::{App, AppHandle};
+    /// # use egui_pop_model::commands::Origin;
+    /// # use egui_pop_model::ids::CommandId;
+    /// # use egui_pop_model::notice::Notice;
+    /// fn restore(app: &mut App, command: &CommandId) {
+    ///     let reply = app.run(command, serde_json::json!({}), Origin::User);
+    ///     if let Some(Err(_)) = reply.now()
+    ///         && let Some(err) = app.handle().take_failure(command)
+    ///     {
+    ///         app.handle().report(err.to_notice("The restore did not work"));
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn take_failure(&self, command: &CommandId) -> Option<CommandError> {
+        lock(&self.0.bus.notices.settled).remove(command)
+    }
+
+    /// A command's result is in: its failure told in full is taken and
+    /// kept as its last failure ([`AppHandle::take_failure`]), and for a
+    /// run asked by [`AppHandle::run_reported`], a failure is reported at
+    /// its place.
     pub(crate) fn settle_reported(
         &self,
         command: &CommandId,
@@ -540,12 +576,17 @@ impl AppHandle {
                 .position(|x| &x.command == command && &x.args == args);
             at.map(|i| r.remove(i).place)
         };
-        let (Some(place), Err(text)) = (place, result) else {
+        let Err(text) = result else {
+            lock(&hub.settled).remove(command);
             return;
         };
         let err = told
             .filter(|e| e.to_string() == *text)
             .unwrap_or_else(|| CommandError::from(text.as_str()));
+        lock(&hub.settled).insert(command.clone(), err.clone());
+        let Some(place) = place else {
+            return;
+        };
         let title = self
             .command(command)
             .map_or_else(|| command.to_string(), |c| self.command_title(&c));
