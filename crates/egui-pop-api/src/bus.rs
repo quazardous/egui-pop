@@ -208,7 +208,8 @@ pub use layout::{
 };
 pub(crate) mod notices;
 pub use notices::{
-    NOTICE_POINTS, NOTICE_STORE, NoticeDismissed, NoticeRaised, NoticeResolved, NoticeSeen,
+    NOTICE_POINTS, NOTICE_ROUTE, NOTICE_STORE, NoticeBadge, NoticeDismissed, NoticeRaised,
+    NoticeResolved, NoticeSeen,
 };
 mod owners;
 pub use owners::OWNER_GONE;
@@ -984,7 +985,8 @@ pub(crate) struct Bus {
     pub(crate) panel_states: panel_state::States,
     /// Passes over a point's budget, to say (`bus.overBudget`).
     pub(crate) over_budget: budget::Heard,
-    /// The last notices raised ([`NOTICE_STORE`]).
+    /// The last notices raised ([`NOTICE_STORE`]) and their routing
+    /// ([`NOTICE_ROUTE`]).
     pub(crate) notices: notices::Store,
 }
 
@@ -1035,7 +1037,7 @@ impl Bus {
         panel_retitle::install(&*kernel);
         areas::install(&*kernel, wake.clone());
         let over_budget = budget::install(&*kernel);
-        let notices = notices::Store::default();
+        let notices = Arc::new(notices::Hub::new(wake.clone()));
         notices::install(&*kernel, &notices);
         let jobs = JobPublisher {
             said: Arc::default(),

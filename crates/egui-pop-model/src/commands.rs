@@ -24,6 +24,9 @@
 //! assert_eq!(out, Ok(json!(3)));
 //! ```
 
+mod error;
+pub use error::CommandError;
+
 use std::collections::VecDeque;
 use std::fmt;
 

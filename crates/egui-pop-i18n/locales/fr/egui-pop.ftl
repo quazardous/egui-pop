@@ -2098,6 +2098,12 @@ egui-pop-toast-action-gone = Son plugin { $plugin } est déconnecté
 
 egui-pop-toast-close = Fermer : { $text }
 
+egui-pop-toast-copy = Copier : { $text }
+
+egui-pop-command-failed = { $command } n’a pas abouti
+
+egui-pop-notice-close = Fermer : { $text }
+
 egui-pop-toast-error = Erreur
 
 egui-pop-toast-info = Information

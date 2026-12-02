@@ -73,6 +73,7 @@ use egui_pop_core::strings;
 use egui_pop_core::theme::Tokens;
 use egui_pop_model::commands::Origin;
 use egui_pop_model::ids::{BlockId, CommandId, PluginId, SettingId};
+use egui_pop_model::notice::{Notice, NoticeId, Severity};
 use egui_pop_model::values::Descriptor;
 use serde::Serialize;
 use serde_json::{Value as Json, json};
@@ -370,6 +371,8 @@ struct State {
     fresh: Vec<Shown>,
     /// Toasts gone, still sliding out.
     leaving: Vec<Leaving>,
+    /// The toasts showing a notice: its id and what Copy copies.
+    notices: std::collections::HashMap<u64, (NoticeId, String)>,
 }
 
 /// The queue of toasts.
@@ -412,6 +415,41 @@ impl Toasts {
         s.next
     }
 
+    /// Shows a notice as a toast (the routing policy's
+    /// [`Surface::Toast`](egui_pop_model::notice::route::Surface::Toast)):
+    /// its headline, reason and hint, its severity's level and lifetime,
+    /// its first action when that is a command, and a Copy button
+    /// (headline, reason, hint, details, time). Closing it marks the
+    /// notice seen. Its id.
+    pub(crate) fn notify_notice(&self, n: &Notice) -> u64 {
+        let level = match n.severity {
+            Severity::Info => Level::Info,
+            Severity::Success => Level::Success,
+            Severity::Warning => Level::Warning,
+            Severity::Error => Level::Error,
+        };
+        let text = std::iter::once(n.headline.as_str())
+            .chain(n.reason.as_deref())
+            .chain(n.hint.as_deref())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut toast = Toast::new(level, &text);
+        if let Some(a) = n.actions.first()
+            && let Ok(command) = CommandId::new(&a.id)
+        {
+            toast = toast.action(&a.label, command, Json::Null);
+        }
+        let copy = egui_pop_core::note::Note::from_notice(n).copy_text();
+        let id = self.notify_to(None, toast);
+        lock(&self.0).notices.insert(id, (n.id.clone(), copy));
+        id
+    }
+
+    /// The notice a toast shows, and what its Copy copies.
+    fn notice_of(&self, id: u64) -> Option<(NoticeId, String)> {
+        lock(&self.0).notices.get(&id).cloned()
+    }
+
     /// The toasts on screen and waiting, oldest first.
     pub fn shown(&self) -> Vec<Shown> {
         lock(&self.0).queue.iter().cloned().collect()
@@ -441,6 +479,7 @@ impl Toasts {
         let mut s = lock(&self.0);
         let i = s.queue.iter().position(|t| t.id == id)?;
         let mut t = s.queue.remove(i)?;
+        s.notices.remove(&id);
         t.ended = Some(why);
         t.held = None;
         if t.since.is_some() {
@@ -474,6 +513,8 @@ impl Plugin for ToastsPlugin {
     fn connect(&mut self, ctx: &mut Ctx<'_>) -> Result<(), PluginError> {
         let toasts = Toasts::default();
         ctx.service(&TOASTS, toasts.clone())?;
+        // Notices routed to a toast show here.
+        *lock(&ctx.app.0.bus.notices.toasts) = Some(toasts.clone());
         let (a, b) = (toasts.clone(), toasts);
         ctx.collector(
             FnCollector::new(
@@ -869,7 +910,14 @@ fn show(ui: &mut Ui, app: &AppHandle) {
         }
     }
     for (id, why) in ended {
-        toasts.end(id, why);
+        // A notice's toast the user closed: the notice is seen.
+        let notice = toasts.notice_of(id);
+        if toasts.end(id, why).is_some()
+            && let Some((n, _)) = notice
+            && why == "closed"
+        {
+            app.see_notice(n);
+        }
     }
 }
 
@@ -913,6 +961,10 @@ fn live(
                 );
                 reserved += galley.size().x + 2.0 * ui.spacing().button_padding.x + spacing;
             }
+            let notice = app.service(&TOASTS).and_then(|ts| ts.notice_of(shown.id));
+            if notice.is_some() {
+                reserved += t.size.icon_inline + spacing;
+            }
             let width = (ui.available_width() - reserved).max(t.size.icon_inline);
             ui.allocate_ui_with_layout(
                 egui::vec2(width, 0.0),
@@ -937,6 +989,21 @@ fn live(
                 );
                 if close.clicked() {
                     ended.push((shown.id, "closed"));
+                }
+                if let Some((_, copy)) = &notice {
+                    let r = ui.add(
+                        Icon::Copy
+                            .size(Size::Inline)
+                            .label(&strings::tr_args(
+                                ui.ctx(),
+                                &txt::TOAST_COPY,
+                                &[("text", &shown.toast.text)],
+                            ))
+                            .sense_click(),
+                    );
+                    if r.clicked() {
+                        ui.ctx().copy_text(copy.clone());
+                    }
                 }
                 if let Some(a) = &shown.toast.action {
                     // An action whose command went with its plugin is

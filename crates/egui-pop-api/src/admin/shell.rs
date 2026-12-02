@@ -907,6 +907,10 @@ fn section_page(
     if !s.meta.description.is_empty() {
         ui.weak(builtin_text(&ctx, app, &s.meta.description));
     }
+    // The page's notices: its actions' failures show here.
+    let place = place_of(s);
+    crate::notices::notice_site(ui, app, &place);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(PLACE), place));
     ui.add_space(t.space.s);
     let values = values_of(app, entries, s);
     let cx = form_context(app.when_context(), &values);
@@ -934,6 +938,24 @@ fn section_page(
         });
         ui.add_space(t.space.m);
     }
+}
+
+/// Where a section's page is, for its notices: `settings/<scope>/<section>`.
+pub(super) fn place_of(s: &Section) -> String {
+    format!("settings/{}/{}", s.scope, s.meta.id)
+}
+
+/// The key of the place of the page drawn last (`place_of`), where its
+/// actions report their failures.
+const PLACE: &str = "egui_pop.admin.place";
+
+/// Runs an admin action's command for the user; a failure is reported at
+/// the page drawn ([`place_of`]), never silent.
+pub(super) fn run_action(ctx: &egui::Context, app: &AppHandle, id: CommandId, args: Json) {
+    let place = ctx
+        .data(|d| d.get_temp::<String>(egui::Id::unique(PLACE)))
+        .unwrap_or_else(|| "settings".to_string());
+    app.run_reported(id, args, place);
 }
 
 /// A group's inset box (the `form-group` brick).
@@ -1153,7 +1175,7 @@ fn action_button(ui: &mut Ui, app: &AppHandle, admin: &Admin, a: &Action, values
                 dialogs.open(c);
             }
             None => {
-                app.run(id, args);
+                run_action(ui.ctx(), app, id, args);
                 admin.refresh();
             }
         }
@@ -1268,7 +1290,7 @@ fn row_field(
     if let Some(v) = wrote
         && let Ok(id) = CommandId::new(&f.command)
     {
-        app.run(id, f.write_args(values, v));
+        run_action(ui.ctx(), app, id, f.write_args(values, v));
         admin.refresh();
     }
 }

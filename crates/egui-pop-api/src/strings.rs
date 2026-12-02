@@ -763,6 +763,14 @@ pub const TOAST_WARNING: StrKey = StrKey::new("egui-pop-toast-warning", "Warning
 pub const TOAST_ERROR: StrKey = StrKey::new("egui-pop-toast-error", "Error");
 /// A toast's close button, as the screen reader says it.
 pub const TOAST_CLOSE: StrKey = StrKey::new("egui-pop-toast-close", "Close: { $text }");
+/// A toast's Copy button, for a notice: copies its text and details.
+pub const TOAST_COPY: StrKey = StrKey::new("egui-pop-toast-copy", "Copy: { $text }");
+/// The headline of a command's technical failure, reported to the user
+/// (its text goes under Details).
+pub const COMMAND_FAILED: StrKey =
+    StrKey::new("egui-pop-command-failed", "{ $command } did not work");
+/// A notice site's close button, as the screen reader says it.
+pub const NOTICE_CLOSE: StrKey = StrKey::new("egui-pop-notice-close", "Close: { $text }");
 /// Why a toast's action is greyed: its command went with its plugin.
 pub const TOAST_ACTION_GONE: StrKey = StrKey::new(
     "egui-pop-toast-action-gone",
@@ -1980,6 +1988,9 @@ pub const ALL: &[StrKey] = &[
     TOAST_WARNING,
     TOAST_ERROR,
     TOAST_CLOSE,
+    TOAST_COPY,
+    COMMAND_FAILED,
+    NOTICE_CLOSE,
     TOAST_ACTION_GONE,
     JOBS_ACTIVE,
     JOBS_ACTIVE_PERCENT,

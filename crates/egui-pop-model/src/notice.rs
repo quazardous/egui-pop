@@ -32,6 +32,8 @@
 //! <div class="warning">Experimental: may change in any release
 //! (docs/stability.md).</div>
 
+pub mod route;
+
 use std::collections::VecDeque;
 use std::fmt;
 

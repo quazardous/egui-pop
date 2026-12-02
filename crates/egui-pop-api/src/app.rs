@@ -519,6 +519,28 @@ pub struct Call<'a> {
     pub app: &'a AppHandle,
 }
 
+impl Call<'_> {
+    /// A failure told in full ([`CommandError`]: a headline in the
+    /// user's words, a reason, a hint, details), as the handler's error:
+    /// `return Err(call.fail(CommandError::new("cloudy was not added")
+    /// .reason(..)))`. The result stays a `String` (its `Display`); a
+    /// run reported at a place ([`AppHandle::run_reported`]) shows the
+    /// whole of it.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    ///
+    /// [`CommandError`]: egui_pop_model::commands::CommandError
+    pub fn fail(&self, err: impl Into<egui_pop_model::commands::CommandError>) -> String {
+        let err = err.into();
+        let text = err.to_string();
+        if let Some((command, _)) = self.app.running_command() {
+            self.app.keep_failure(command, err);
+        }
+        text
+    }
+}
+
 /// A command handler.
 pub type CommandFn = Rc<dyn Fn(&Call<'_>) -> Result<Json, String>>;
 
@@ -7487,6 +7509,8 @@ impl App {
                         "command.refused",
                         json!({ "command": command, "origin": source_of(&origin), "reason": reason }),
                     );
+                    self.handle
+                        .settle_reported(command, &args, &Err(reason.clone()));
                     return Reply::Done(Err(reason));
                 }
                 self.record(command, &args, &origin, Err(msg.clone()));
@@ -7727,6 +7751,7 @@ impl App {
         origin: &Origin,
         result: Result<Json, String>,
     ) {
+        self.handle.settle_reported(command, args, &result);
         let run = Run {
             id: command.clone(),
             args: args.clone(),
