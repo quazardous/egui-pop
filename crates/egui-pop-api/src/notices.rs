@@ -4,7 +4,7 @@
 //! ([`notice_site`]): while it is drawn, the routing policy may send a
 //! notice of that place there (by default, the user's own errors and
 //! warnings: [`Surface::Inline`]), and the site draws each as a
-//! [`Note`](egui_pop_core::note::Note), selectable, with Copy and a close
+//! [`Note`], selectable, with Copy and a close
 //! button. Raising, routing and reading notices are on
 //! [`AppHandle`]: [`AppHandle::report`], [`AppHandle::route_notices`],
 //! [`AppHandle::notice_badge`], [`AppHandle::run_reported`].
