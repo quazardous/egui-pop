@@ -62,6 +62,18 @@ pub enum Severity {
     Error,
 }
 
+impl From<egui_pop_model::notice::Severity> for Severity {
+    fn from(s: egui_pop_model::notice::Severity) -> Self {
+        use egui_pop_model::notice::Severity as N;
+        match s {
+            N::Info => Severity::Info,
+            N::Success => Severity::Success,
+            N::Warning => Severity::Warning,
+            N::Error => Severity::Error,
+        }
+    }
+}
+
 impl Severity {
     /// The severity a kit tone says, if it says one: `Danger` and
     /// `Record` are errors; `Neutral`, `Accent` and `Muted` say none.
@@ -186,6 +198,25 @@ impl Note {
 
     pub fn info(headline: impl Into<String>) -> Self {
         Self::new(Severity::Info, headline)
+    }
+
+    /// The note of a notice ([`egui_pop_model::notice::Notice`]): its
+    /// severity, headline, reason, hint, details, time (when it has one)
+    /// and its actions' labels, in order; its id keeps the note's state
+    /// (folded details, announcement) while its text changes.
+    pub fn from_notice(notice: &egui_pop_model::notice::Notice) -> Self {
+        let mut note = Self::new(notice.severity.into(), notice.headline.clone());
+        note.reason = notice.reason.clone().filter(|t| !t.trim().is_empty());
+        note.hint = notice.hint.clone().filter(|t| !t.trim().is_empty());
+        note.details = notice.details.clone().filter(|t| !t.trim().is_empty());
+        if notice.at_ms > 0 {
+            note.time = Some(utc(notice.at_ms / 1_000));
+        }
+        note.actions = notice.actions.iter().map(|a| a.label.clone()).collect();
+        if !notice.id.is_empty() {
+            note = note.id_salt(("egui_pop.notice", notice.id.as_str()));
+        }
+        note
     }
 
     pub fn success(headline: impl Into<String>) -> Self {
@@ -570,6 +601,25 @@ mod tests {
                 .copy_text(),
             "Not saved\n\n---\nio: full"
         );
+    }
+
+    #[test]
+    fn a_notice_gives_its_note() {
+        use egui_pop_model::notice::Notice;
+        let n = Notice::warning("Backup late")
+            .reason("The NAS was off.")
+            .details("ssh: timeout")
+            .at_ms(1_796_121_723_456)
+            .action("backup.run", "Back up now")
+            .id("n7");
+        let note = Note::from_notice(&n);
+        assert_eq!(note.severity, Severity::Warning);
+        assert_eq!(note.headline, "Backup late");
+        assert_eq!(note.hint, None);
+        assert_eq!(note.time.as_deref(), Some("2026-12-01 10:42:03 UTC"));
+        assert_eq!(note.actions, ["Back up now"]);
+        assert!(note.id_salt.is_some());
+        assert_eq!(Note::from_notice(&Notice::info("Hi")).time, None);
     }
 
     #[test]

@@ -37,6 +37,8 @@
 //! - [`doc`]: versioned documents and their migrations;
 //! - [`jobs`]: the host's background jobs, folded from its `job.*`
 //!   events, each with an estimated overall fraction;
+//! - [`notice`]: notices, one message for people raised once (an
+//!   error, a warning, a success), their bus points and a bounded store;
 //! - [`order`]: plugin ordering;
 //! - [`tab`]: the Tab order of a focus scope (reading order, indices,
 //!   groups).
@@ -58,6 +60,7 @@ pub mod layout;
 pub mod links;
 pub mod menus;
 pub mod mount;
+pub mod notice;
 pub mod order;
 pub mod panels;
 pub mod pointer;

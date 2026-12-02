@@ -1067,7 +1067,7 @@ impl AppHandle {
     }
 
     /// Records a diagnostic found at run time (ADR 0003).
-    pub(crate) fn report(&self, d: Diagnostic) {
+    pub(crate) fn report_diagnostic(&self, d: Diagnostic) {
         self.0.diagnostics.borrow_mut().push(d);
     }
 
