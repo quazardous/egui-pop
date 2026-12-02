@@ -1675,6 +1675,8 @@ fn a_passive_thumbnail_leaves_click_drag_and_double_click_to_its_row() {
             .contains(&list::Signal::DragOut { keys: vec![7] }),
         "{:?}",
         h.state().2
+    );
+}
 
 /// A header shown as an icon: its title is its name and no longer
 /// painted, its tooltip shows on hover, and a click sorts as before.
