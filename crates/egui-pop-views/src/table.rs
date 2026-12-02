@@ -393,6 +393,15 @@ pub struct DataTable<'a> {
     shared_columns: Option<&'a SelectionService>,
     stick_to_bottom: bool,
     drag_out: bool,
+    header_icons: Vec<HeaderIcon>,
+}
+
+/// A column header shown as an icon ([`DataTable::header_icon`]).
+#[derive(Clone, Debug)]
+struct HeaderIcon {
+    column: String,
+    icon: String,
+    tip: String,
 }
 
 impl<'a> DataTable<'a> {
@@ -412,7 +421,29 @@ impl<'a> DataTable<'a> {
             shared_columns: None,
             stick_to_bottom: false,
             drag_out: false,
+            header_icons: Vec::new(),
         }
+    }
+
+    /// Shows column `column`'s header as an icon of the icon registry
+    /// (`phosphor:cloud-check`) with a tooltip (`Backed up`), for a narrow
+    /// column of states. The column's title stays its name for assistive
+    /// technology and in the header's menu; a click sorts as before, the
+    /// sort glyph after the icon.
+    ///
+    /// Need (data): a narrow column of states headed by an icon.
+    pub fn header_icon(
+        mut self,
+        column: impl Into<String>,
+        icon: impl Into<String>,
+        tip: impl Into<String>,
+    ) -> Self {
+        self.header_icons.push(HeaderIcon {
+            column: column.into(),
+            icon: icon.into(),
+            tip: tip.into(),
+        });
+        self
     }
 
     /// A drag that starts on a row carries rows out (off by default):
@@ -636,6 +667,7 @@ impl<'a> DataTable<'a> {
             header_clicked: None,
             column_click: None,
             header_menu: self.header_menu.take(),
+            header_icons: &self.header_icons,
             visible_rows: 0..0,
         };
         let widths = &state.widths;
@@ -976,6 +1008,7 @@ struct Delegate<'a, K: Key> {
     /// A header click selecting its column, with the modifiers held.
     column_click: Option<(String, egui::Modifiers)>,
     header_menu: Option<HeaderMenu<'a>>,
+    header_icons: &'a [HeaderIcon],
     /// The rows in view, as `egui_table` prepared them.
     visible_rows: std::ops::Range<usize>,
     /// The cursor row's widget, read by a screen reader as the arrows move.
@@ -1047,14 +1080,25 @@ impl<K: Key> TableDelegate for Delegate<'_, K> {
             Some(_) => tr_args(ui.ctx(), &s::SORTED_UP, &[("column", &c.title)]),
             None => c.title.clone(),
         };
-        let r = SortHeader {
+        let header = SortHeader {
             title: &c.title,
             name: &name,
             descending: sorted.map(|s| s.descending),
             // Clickable when a click does something, and for its menu.
             sortable: c.sortable || self.select_columns || self.header_menu.is_some(),
-        }
-        .show(ui, &self.kit, rect, ui.scope_id().with("sort"));
+        };
+        let id = ui.scope_id().with("sort");
+        let icon = self.header_icons.iter().find(|h| h.column == c.id);
+        let r = match icon {
+            Some(h) => {
+                let glyph = egui_pop_core::icon::registry::resolve(&h.icon, "table header")
+                    .unwrap_or(egui_pop_core::icon::PLACEHOLDER);
+                header
+                    .show_icon(ui, &self.kit, rect, id, glyph)
+                    .on_hover_text(&h.tip)
+            }
+            None => header.show(ui, &self.kit, rect, id),
+        };
         self.mark_header(ui, &c.id, rect);
         if self.select_columns {
             let selected = self.selected_columns.contains(&c.id);

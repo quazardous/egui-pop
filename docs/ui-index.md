@@ -89,6 +89,7 @@ To add an entry, give the item a doc line
 | Need | Use | What it is |
 |---|---|---|
 | a busy spinner | `Spinner`<br>`egui_pop::core::progress::Spinner` | A spinner, with a label after it; `Spinner::delayed` shows it only after `motion.spinner.delay`, and keeps it `motion.spinner.min`. |
+| a place shown by its kind with its state on it (a node glyph with an offline mark) | `.badge_icon(..)`<br>`egui_pop::api::files::places::PlaceItem::badge_icon` | A state badge on the corner of the kind icon: an icon of the icon registry (`phosphor:cloud-slash`) and its tooltip (`Offline`), the tooltip shown when the pointer is on the badge and said in the item's description. |
 | a place shown out of reach but still choosable (a folder of an offline volume) | `.dimmed(..)`<br>`egui_pop::api::files::places::PlaceItem::dimmed` | Drawn muted and said to be unavailable (see `PlaceItem::dimmed`): an offline volume's folders, still choosable. |
 | a progress bar | `ProgressBar`<br>`egui_pop::core::progress::ProgressBar` | A progress bar. |
 | a small circular progress | `Ring`<br>`egui_pop::core::progress::Ring` | A small circular progress: determinate (an arc from the top) or indeterminate (a turning arc). |
@@ -148,6 +149,8 @@ To add an entry, give the item a doc line
 |---|---|---|
 | a list of places without a heading | `PlaceSection::untitled(..)`<br>`egui_pop::api::files::places::PlaceSection::untitled` | A section without a heading: no title drawn and no fold arrow, its rows shown directly (a library's top rows, "All photos", above the titled sections). |
 | a long list, virtualised | `ListView`<br>`egui_pop::views::list::ListView` | The list widget. |
+| a narrow column of states headed by an icon | `.header_icon(..)`<br>`egui_pop::views::table::DataTable::header_icon` | Shows column `column`'s header as an icon of the icon registry (`phosphor:cloud-check`) with a tooltip (`Backed up`), for a narrow column of states. |
+| a narrow column's header shown as an icon | `.show_icon(..)`<br>`egui_pop::core::widgets::SortHeader::show_icon` | Draws it over `rect` with `icon` in its title's place (a narrow column's header): the title is no longer shown but stays its name for assistive technology, and the sort glyph follows the icon. |
 | a row of a hand-built tree with its disclosure toggle (a folder tree in a side panel) | `TreeRow`<br>`egui_pop::core::fold::TreeRow` | A row of a hand-built tree: a branch's toggle, or a leaf's room for one, then the row the caller draws; `TreeRowResponse::body` shows the rows below a branch, indented, when it is open. |
 | a row picked from a short list | `SelectableRow`<br>`egui_pop::core::widgets::SelectableRow` | A row picked from a short list: its box is the kit's `selectable-row` component, `selected` for the chosen one (never `hover` then, so the choice stays visible under the pointer), its label in the state's `text`. |
 | a side panel of places with one selection in each section (scopes chosen together) | `.selected_set(..)`<br>`egui_pop::api::files::places::PlacesPanel::selected_set` | The items shown selected, by id, beside `PlacesPanel::selected`: one in each section where the application's scopes add up (a folder, an album and a keyword chosen together). |

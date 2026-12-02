@@ -754,6 +754,27 @@ pub struct SortHeader<'a> {
 impl SortHeader<'_> {
     /// Draws it over `rect`. The caller decides what a click does.
     pub fn show(self, ui: &Ui, kit: &Kit, rect: Rect, id: egui::Id) -> Response {
+        self.show_with(ui, kit, rect, id, None)
+    }
+
+    /// Draws it over `rect` with `icon` in its title's place (a narrow
+    /// column's header): the title is no longer shown but stays its name
+    /// for assistive technology, and the sort glyph follows the icon. The
+    /// caller gives the icon's tooltip (`Response::on_hover_text`).
+    ///
+    /// Need (data): a narrow column's header shown as an icon.
+    pub fn show_icon(self, ui: &Ui, kit: &Kit, rect: Rect, id: egui::Id, icon: Icon) -> Response {
+        self.show_with(ui, kit, rect, id, Some(icon))
+    }
+
+    fn show_with(
+        self,
+        ui: &Ui,
+        kit: &Kit,
+        rect: Rect,
+        id: egui::Id,
+        icon: Option<Icon>,
+    ) -> Response {
         let sense = if self.sortable {
             Sense::click()
         } else {
@@ -788,16 +809,24 @@ impl SortHeader<'_> {
             rect,
             room: rect,
             state,
-            label: Some(&galley),
+            label: icon.is_none().then_some(&galley),
         };
         cell.paint_part(&cx, &part);
+        // The icon, a square of the text's height, where the title goes.
+        let label = match icon {
+            Some(icon) => {
+                let at = cell.label_rect(&part, Vec2::splat(galley.size().y));
+                icon.paint(ui.painter(), at, cell.style(state).text);
+                at
+            }
+            None => cell.label_rect(&part, galley.size()),
+        };
         if let Some(descending) = self.descending {
             let glyph = kit.glyph(if descending {
                 Glyph::SortDescending
             } else {
                 Glyph::SortAscending
             });
-            let label = cell.label_rect(&part, galley.size());
             let side = galley.size().y;
             let at = Rect::from_min_size(
                 pos2(label.right() + side * 0.25, label.top()),

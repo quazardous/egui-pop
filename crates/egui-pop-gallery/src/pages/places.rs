@@ -220,6 +220,9 @@ fn library_sections(state: &State) -> Vec<PlaceSection> {
             .item(
                 PlaceItem::new("backup", "Backup disk")
                     .icon("phosphor:hard-drives")
+                    // Its kind, and its state as a badge on it.
+                    .icon_tip("External disk")
+                    .badge_icon("phosphor:cloud-slash", "Offline")
                     .line("offline, last seen 3 days ago")
                     .dimmed(true)
                     .open_at_first(true)
@@ -241,7 +244,7 @@ fn library_sections(state: &State) -> Vec<PlaceSection> {
 
 /// The Library's column: a photo to drag, then its sources.
 fn library(ui: &mut Ui, state: &mut State) {
-    ui.muted("A Library's sources: trees, a dimmed offline disk, one choice per scope.");
+    ui.muted("A Library's sources: trees, a dimmed offline disk with its state badge, one choice per scope.");
     let chip = ui.add(
         egui::Button::new("Photo harbour.jpg, drag it onto an album").sense(egui::Sense::drag()),
     );
