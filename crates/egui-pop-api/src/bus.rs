@@ -153,6 +153,12 @@
 //! A command's live title and tooltip, for a command whose text follows
 //! the application's state, are the application's, asked on
 //! `pop.command.label` ([`CommandLabel`], a [`CommandText`]).
+//! Notices are on it too (`docs/notices.md`): a message for
+//! the user (an error, a warning, a success, a question) is raised once
+//! as `pop.notice.raised` ([`NoticeRaised`], [`AppHandle::report`]); a
+//! condition ending is `pop.notice.resolved`, notices read
+//! `pop.notice.seen`, notices put away `pop.notice.dismissed`; egui-pop's
+//! store ([`NOTICE_STORE`]) keeps the last ones ([`AppHandle::notices`]).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -199,6 +205,10 @@ pub use files::{BROWSER as FILES_BROWSER, FILES_POINTS, FileDrop, FilesDrop};
 pub(crate) mod layout;
 pub use layout::{
     LAYOUT_POINTS, LAYOUT_SAVE, LayoutChange, LayoutChanged, SETTLE as LAYOUT_SETTLE,
+};
+pub(crate) mod notices;
+pub use notices::{
+    NOTICE_POINTS, NOTICE_STORE, NoticeDismissed, NoticeRaised, NoticeResolved, NoticeSeen,
 };
 mod owners;
 pub use owners::OWNER_GONE;
@@ -664,8 +674,8 @@ pub const PLUGIN_POINTS: [&str; 2] = [PluginConnect::ID.as_str(), PluginDisconne
 /// Every point egui-pop declares: the window, job, plugin, files,
 /// settings, drag, screen, panel state, layout, panel description and
 /// command, area, panel opening, panel retitling, zen and command
-/// label points.
-pub const POINTS: [&str; 28] = [
+/// label and notice points.
+pub const POINTS: [&str; 32] = [
     WindowOpen::ID.as_str(),
     WindowClose::ID.as_str(),
     WindowReparent::ID.as_str(),
@@ -694,6 +704,10 @@ pub const POINTS: [&str; 28] = [
     PanelRetitle::ID.as_str(),
     ZenPanel::ID.as_str(),
     CommandLabel::ID.as_str(),
+    NoticeRaised::ID.as_str(),
+    NoticeResolved::ID.as_str(),
+    NoticeSeen::ID.as_str(),
+    NoticeDismissed::ID.as_str(),
 ];
 
 /// egui-pop's contract table (ADR 0030): every point it declares on the
@@ -770,6 +784,18 @@ pub const CONTRACT: &[PointDecl] = &[
     ),
     PointDecl::of::<UiAreas>(
         "The interactive areas are listed, each window's last pass: each one's kind (display, navigate or edit), for an edit area the control it writes, its value and path, its panel, its grips, and whether it is inert (its panel's state not current); asked on the interface's thread.",
+    ),
+    PointDecl::of::<NoticeRaised>(
+        "A notice is raised (an error, a warning, a success, a piece of information, a question): its id, time, severity, kind (event, condition, ask), origin (user, background, node, system), headline, reason, hint, details, actions, subject, place and node; kept by the notice store; said from any thread, by any module, plugin or node.",
+    ),
+    PointDecl::of::<NoticeResolved>(
+        "Conditions raised as notices ended, by their ids: the store marks them resolved.",
+    ),
+    PointDecl::of::<NoticeSeen>(
+        "Notices were read, by their ids (shown and acknowledged): the store marks them seen.",
+    ),
+    PointDecl::of::<NoticeDismissed>(
+        "Notices were put away by the user, by their ids: the store drops them.",
     ),
 ];
 
@@ -958,6 +984,8 @@ pub(crate) struct Bus {
     pub(crate) panel_states: panel_state::States,
     /// Passes over a point's budget, to say (`bus.overBudget`).
     pub(crate) over_budget: budget::Heard,
+    /// The last notices raised ([`NOTICE_STORE`]).
+    pub(crate) notices: notices::Store,
 }
 
 impl std::fmt::Debug for Bus {
@@ -1007,6 +1035,8 @@ impl Bus {
         panel_retitle::install(&*kernel);
         areas::install(&*kernel, wake.clone());
         let over_budget = budget::install(&*kernel);
+        let notices = notices::Store::default();
+        notices::install(&*kernel, &notices);
         let jobs = JobPublisher {
             said: Arc::default(),
             wake: wake.clone(),
@@ -1029,6 +1059,7 @@ impl Bus {
             overlays: RefCell::default(),
             panel_states,
             over_budget,
+            notices,
         }
     }
 

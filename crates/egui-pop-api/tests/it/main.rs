@@ -69,6 +69,7 @@ mod layout_controls;
 mod menu_gutter;
 mod menus;
 mod mounts;
+mod notices_bus;
 mod origins;
 mod overlay_bus;
 mod paint_guard;

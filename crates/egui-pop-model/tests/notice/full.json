@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "id": "n42",
+  "at_ms": 1796121723000,
+  "severity": "error",
+  "kind": "condition",
+  "origin": "node",
+  "headline": "cloudy was not added",
+  "reason": "The network found no route to it.",
+  "hint": "Check that cloudy is on and on the same network.",
+  "details": "cannot enrol with cloudy: connect: No route to host (os error 113)",
+  "actions": [
+    {
+      "id": "nodes.add",
+      "label": "Try again"
+    },
+    {
+      "id": "help.report",
+      "label": "Report a problem"
+    }
+  ],
+  "subject": "node:cloudy",
+  "place": "settings/storage/nodes",
+  "node": "cloudy"
+}

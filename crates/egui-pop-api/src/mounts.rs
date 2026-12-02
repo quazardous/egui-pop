@@ -423,7 +423,7 @@ impl AppHandle {
         let fit = match self.check_mount(component, host) {
             Ok(fit) => fit,
             Err(e) => {
-                self.report(Diagnostic {
+                self.report_diagnostic(Diagnostic {
                     level: Level::Error,
                     code: "mount-unknown",
                     owner: None,
@@ -445,7 +445,7 @@ impl AppHandle {
     fn record_mount(&self, component: &str, host: &str, fit: Fit) -> Result<Fit, String> {
         if let Some(refusal) = fit.refusal() {
             let reason = refusal.reason();
-            self.report(Diagnostic {
+            self.report_diagnostic(Diagnostic {
                 level: Level::Error,
                 code: "mount-refused",
                 owner: None,
@@ -507,7 +507,8 @@ impl Ctx<'_> {
             |m| m.id.as_str(),
         );
         if let Err(id) = ok {
-            self.app.report(duplicate(&self.owner, id, "component"));
+            self.app
+                .report_diagnostic(duplicate(&self.owner, id, "component"));
         }
         self
     }
@@ -526,7 +527,8 @@ impl Ctx<'_> {
             |h| h.id.as_str(),
         );
         if let Err(id) = ok {
-            self.app.report(duplicate(&self.owner, id, "host"));
+            self.app
+                .report_diagnostic(duplicate(&self.owner, id, "host"));
         }
         self
     }

@@ -200,3 +200,47 @@ fn a_note_is_announced_when_it_appears_or_changes_once() {
     h.run();
     assert_eq!(said(&h).len(), 3);
 }
+
+#[test]
+fn a_notice_is_drawn_as_its_note_with_its_headline_and_details() {
+    use egui_pop_model::notice::Notice;
+    let notice = Notice::error(HEADLINE)
+        .reason(REASON)
+        .details(DETAILS)
+        .at_ms(1_796_121_723_000)
+        .action("nodes.add", "Try again")
+        .id("n1");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(480.0, 480.0))
+        .build_ui(move |ui| {
+            ui.set_max_width(PANEL);
+            let _ = Note::from_notice(&notice).show(ui);
+        });
+    theme::install(&h.ctx, &ThemeSpec::new("pop-dark"));
+    egui_pop_core::motion::freeze(&h.ctx, 1.0);
+    h.run();
+    let alert = h.get_by_role(Role::Alert);
+    alert.get_by_label(HEADLINE);
+    alert.get_by_label(REASON);
+    alert.get_by_role_and_label(Role::Button, "Try again");
+    h.get_by_label("Details").click();
+    h.run();
+    let area = h.get_by_role(Role::MultilineTextInput);
+    assert_eq!(area.value().as_deref(), Some(DETAILS));
+    h.get_by_role_and_label(Role::Button, "Copy").click();
+    h.step();
+    let text = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .expect("copied");
+    assert!(
+        text.ends_with(&format!("{DETAILS}\ntime: {TIME}")),
+        "{text:?}"
+    );
+}

@@ -300,7 +300,7 @@ impl Ctx<'_> {
     ) -> &mut Self {
         let app = self.app.clone();
         if page.id.trim().is_empty() {
-            app.report(Diagnostic {
+            app.report_diagnostic(Diagnostic {
                 level: Level::Error,
                 code: "settings-page-id",
                 owner: Some(self.owner.clone()),
@@ -314,7 +314,7 @@ impl Ctx<'_> {
             e.page.id == page.id && e.owner != self.owner && app.owner_connected(&e.owner)
         });
         if taken {
-            app.report(Diagnostic {
+            app.report_diagnostic(Diagnostic {
                 level: Level::Warning,
                 code: "duplicate-id",
                 owner: Some(self.owner.clone()),

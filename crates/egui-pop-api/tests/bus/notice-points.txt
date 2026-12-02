@@ -1,0 +1,12 @@
+pop.notice.raised
+  1. pop.notices.store (owner egui_pop): nothing
+  2. test.heard (owner test): last
+pop.notice.resolved
+  1. pop.notices.store (owner egui_pop): nothing
+  2. test.heard (owner test): last
+pop.notice.seen
+  1. pop.notices.store (owner egui_pop): nothing
+  2. test.heard (owner test): last
+pop.notice.dismissed
+  1. pop.notices.store (owner egui_pop): nothing
+  2. test.heard (owner test): last
