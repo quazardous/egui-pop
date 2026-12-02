@@ -21,7 +21,6 @@ use egui_pop_core::state::Slot;
 use egui_pop_core::strings;
 use egui_pop_model::ids::{BlockId, CommandId, PanelId, PluginId};
 use egui_pop_model::panels::{Area, PanelSpec};
-use serde_json::Value as Json;
 
 pub use crate::bus::NoticeBadge;
 pub use egui_pop_model::commands::CommandError;
@@ -73,7 +72,7 @@ pub fn notice_site(ui: &mut Ui, app: &AppHandle, place: &str) {
         if let Some(a) = r.action.and_then(|i| n.actions.get(i))
             && let Ok(command) = CommandId::new(&a.id)
         {
-            app.run(command, Json::Null);
+            app.run(command, a.args.clone());
         }
         if close {
             app.dismiss_notice(n.id.clone());

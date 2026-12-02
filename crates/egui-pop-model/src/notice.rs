@@ -146,13 +146,17 @@ pub enum Origin {
     System,
 }
 
-/// A button of a notice: the command or action it runs, by id, and its
-/// label.
+/// A button of a notice: the command or action it runs, by id, its
+/// label, and the arguments the command runs with (`null`, the default,
+/// for none): "Undo *this* restore", "Show *these* photos".
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NoticeAction {
     pub id: String,
     pub label: String,
+    /// The command's arguments; left out of the JSON when `null`.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub args: serde_json::Value,
 }
 
 impl NoticeAction {
@@ -160,7 +164,14 @@ impl NoticeAction {
         Self {
             id: id.into(),
             label: label.into(),
+            args: serde_json::Value::Null,
         }
+    }
+
+    /// The arguments its command runs with.
+    pub fn with_args(mut self, args: serde_json::Value) -> Self {
+        self.args = args;
+        self
     }
 }
 
@@ -321,6 +332,21 @@ impl Notice {
     /// A button, after the others.
     pub fn action(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
         self.actions.push(NoticeAction::new(id, label));
+        self
+    }
+
+    /// A button whose command runs with `args`, after the others: "Undo
+    /// this restore" (`{"restore": 7}`). The arguments are kept with the
+    /// notice, saved with it, and given to the command when the button
+    /// runs it, from a toast, a notice site or the Notices panel.
+    pub fn action_with(
+        mut self,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        args: serde_json::Value,
+    ) -> Self {
+        self.actions
+            .push(NoticeAction::new(id, label).with_args(args));
         self
     }
 

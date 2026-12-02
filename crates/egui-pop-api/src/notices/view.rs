@@ -11,7 +11,6 @@ use egui_pop_core::ui::UiPop as _;
 use egui_pop_core::widgets;
 use egui_pop_model::ids::CommandId;
 use egui_pop_model::notice::{Kept, NoticeId, Origin, Severity};
-use serde_json::Value as Json;
 
 use crate::app::AppHandle;
 use crate::strings as txt;
@@ -335,7 +334,7 @@ fn row(ui: &mut Ui, app: &AppHandle, k: &Kept, selected: &mut Option<NoticeId>) 
         if let Some(a) = r.action.and_then(|i| n.actions.get(i))
             && let Ok(command) = CommandId::new(&a.id)
         {
-            app.run(command, Json::Null);
+            app.run(command, a.args.clone());
         }
     }
     if dismiss {

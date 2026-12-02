@@ -3,7 +3,10 @@
 //! a technical failure gets a generic headline and its text as details;
 //! a background error shows no toast and raises the badge; a user's
 //! failure with no notice site shows a toast with Copy, closing it marks
-//! the notice seen; an application's policy replaces egui-pop's.
+//! the notice seen; an application's policy replaces egui-pop's; a
+//! handler's failure reaches the code that ran its command, reason and
+//! hint included; an action's arguments reach its command from a toast
+//! and from the Notices panel.
 
 use std::sync::{Arc, Mutex};
 
@@ -23,7 +26,16 @@ use serde_json::json;
 
 const ADD: CommandId = CommandId::from_static("nodes.add");
 const CHECK: CommandId = CommandId::from_static("nodes.check");
+const UNDO: CommandId = CommandId::from_static("nodes.undo");
 const PLACE: &str = "settings/storage/nodes";
+
+/// The arguments `nodes.undo` ran with, in order (tests run side by
+/// side: each looks for its own).
+static UNDONE: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
+
+fn undone(args: &serde_json::Value) -> bool {
+    UNDONE.lock().unwrap().contains(args)
+}
 
 struct Nodes;
 
@@ -48,6 +60,10 @@ impl Plugin for Nodes {
                     .hint("Check that cloudy is on and on the same network.")
                     .details("connect 192.168.1.12:7443: No route to host (os error 113)"),
             ))
+        })?;
+        ctx.command(CommandSpec::new(UNDO, "Undo a restore", "Nodes"), |call| {
+            UNDONE.lock().unwrap().push(call.args.clone());
+            Ok(serde_json::Value::Null)
         })?;
         ctx.command(CommandSpec::new(CHECK, "Check the nodes", "Nodes"), |_| {
             Err("ssh: connection refused".to_string())
@@ -283,4 +299,108 @@ fn routing_listens_after_the_store() {
     let store = dump.find("pop.notices.store").unwrap();
     let route = dump.find(NOTICE_ROUTE).unwrap();
     assert!(store < route, "{dump}");
+}
+
+#[test]
+fn a_handlers_failure_reaches_the_code_that_ran_it_with_its_reason_and_hint() {
+    let mut app = app();
+    // Run now: the result says the text, `take_failure` the rest.
+    let reply = app.run(&ADD, json!({}), By::User).now().unwrap();
+    assert_eq!(
+        reply.unwrap_err(),
+        "cloudy was not added: The network found no route to it."
+    );
+    let err = app.handle().take_failure(&ADD).expect("the failure told");
+    assert_eq!(err.headline, "cloudy was not added");
+    assert_eq!(
+        err.reason.as_deref(),
+        Some("The network found no route to it.")
+    );
+    assert_eq!(
+        err.hint.as_deref(),
+        Some("Check that cloudy is on and on the same network.")
+    );
+    assert_eq!(
+        err.details.as_deref(),
+        Some("connect 192.168.1.12:7443: No route to host (os error 113)")
+    );
+    assert!(err.user);
+    // Taken once; no notice was raised for it (the caller reports it).
+    assert!(app.handle().take_failure(&ADD).is_none());
+    assert!(app.handle().notices().is_empty());
+    // A failure told as text comes back as one, not in the user's words.
+    let _ = app.run(&CHECK, json!({}), By::User);
+    let err = app.handle().take_failure(&CHECK).unwrap();
+    assert_eq!(err.headline, "ssh: connection refused");
+    assert!(!err.user);
+    // A success clears a failure not taken.
+    let _ = app.run(&CHECK, json!({}), By::User);
+    let _ = app.run(&UNDO, json!({}), By::User);
+    assert!(app.handle().take_failure(&UNDO).is_none());
+    // Asked through the handle (run before the next frame): the same.
+    let mut h = harness_of(app);
+    let handle = h.state().handle().clone();
+    handle.run(ADD, json!({}));
+    h.run();
+    let err = handle.take_failure(&ADD).expect("the failure told");
+    assert_eq!(
+        err.hint.as_deref(),
+        Some("Check that cloudy is on and on the same network.")
+    );
+}
+
+#[test]
+fn a_toasts_action_runs_its_command_with_the_notices_arguments() {
+    let mut h = harness_of(app());
+    let app = h.state().handle().clone();
+    let args = json!({ "restore": 7, "from": "toast" });
+    // A user's information: a toast by default.
+    app.report(Notice::success("3 photos restored").action_with(
+        "nodes.undo",
+        "Undo",
+        args.clone(),
+    ));
+    h.run();
+    h.run();
+    let shown = app.service(&TOASTS).unwrap().shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].toast.action.as_ref().unwrap().args, args);
+    h.get_by_role_and_label(Role::Button, "Undo").click();
+    h.run();
+    h.run();
+    assert!(undone(&args), "{:?}", UNDONE.lock().unwrap());
+}
+
+#[test]
+fn a_notices_panel_action_runs_its_command_with_the_notices_arguments() {
+    use egui_pop_api::notices::NoticesPlugin;
+    let app = App::builder()
+        .plugins(DefaultPlugins)
+        .plugin(AdminPlugin)
+        .plugin(Nodes)
+        .plugin(NoticesPlugin::default())
+        .build(&egui::Context::default())
+        .unwrap();
+    let mut h = harness_of(app);
+    let app = h.state().handle().clone();
+    let args = json!({ "restore": 8, "from": "panel" });
+    // A background warning: no toast, the badge and the history.
+    app.report(
+        Notice::warning("A restore left 2 photos behind")
+            .origin(Origin::Background)
+            .action_with("nodes.undo", "Undo this restore", args.clone()),
+    );
+    h.run();
+    assert!(app.service(&TOASTS).unwrap().shown().is_empty());
+    app.set_panel_visible(&egui_pop_api::notices::PANEL_NOTICES, true);
+    h.run();
+    h.run();
+    h.get_by_label("A restore left 2 photos behind").click();
+    h.run();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Undo this restore")
+        .click();
+    h.run();
+    h.run();
+    assert!(undone(&args), "{:?}", UNDONE.lock().unwrap());
 }

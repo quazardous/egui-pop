@@ -437,7 +437,7 @@ impl Toasts {
         if let Some(a) = n.actions.first()
             && let Ok(command) = CommandId::new(&a.id)
         {
-            toast = toast.action(&a.label, command, Json::Null);
+            toast = toast.action(&a.label, command, a.args.clone());
         }
         let copy = egui_pop_core::note::Note::from_notice(n).copy_text();
         let id = self.notify_to(None, toast);
