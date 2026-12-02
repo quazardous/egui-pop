@@ -31,7 +31,9 @@ use egui_pop_core::lock;
 use egui_pop_model::commands::CommandError;
 use egui_pop_model::ids::CommandId;
 use egui_pop_model::notice::route::{DefaultRouting, NoticeRouting, Route, RouteCx, Surface};
-use egui_pop_model::notice::{Kept, Notice, NoticeId, NoticeIds, NoticeStore, Severity, points};
+use egui_pop_model::notice::{
+    Kept, Notice, NoticeId, NoticeIds, NoticeStore, NoticesDoc, Severity, notices_schema, points,
+};
 use serde_json::Value as Json;
 
 use super::{OWNER, emit_with};
@@ -179,6 +181,7 @@ impl Hub {
                 n.id = store.next_id();
             }
             store.add(n.clone());
+            store.prune(now_ms());
         }
         let route = self.policy().route(&n, &self.route_cx());
         {
@@ -213,6 +216,46 @@ impl Hub {
 
     pub(crate) fn route_of(&self, id: &NoticeId) -> Option<Route> {
         lock(&self.routes).get(id).cloned()
+    }
+
+    /// What it keeps, as the `notices` document's text, with each
+    /// notice's route.
+    pub(crate) fn doc_text(&self) -> Option<String> {
+        let mut doc = lock(&self.store).to_doc();
+        let routes = lock(&self.routes);
+        doc.routes = doc
+            .notices
+            .iter()
+            .filter_map(|k| Some((k.notice.id.clone(), routes.get(&k.notice.id)?.clone())))
+            .collect();
+        notices_schema().save(&doc).ok()
+    }
+
+    /// The store's revision (it moves whenever what it keeps changes).
+    pub(crate) fn rev(&self) -> u64 {
+        lock(&self.store).rev()
+    }
+
+    /// Takes back the notices saved by an earlier session, with their
+    /// routes (a notice saved without one is given one by the policy;
+    /// none is shown again).
+    pub(crate) fn restore(&self, doc: &NoticesDoc) {
+        lock(&self.store).restore(doc, now_ms());
+        let kept: Vec<Notice> = lock(&self.store).list().map(|k| k.notice.clone()).collect();
+        let policy = self.policy();
+        let cx = RouteCx::new(std::iter::empty::<String>());
+        let mut routes = lock(&self.routes);
+        for n in kept {
+            if routes.contains_key(&n.id) {
+                continue;
+            }
+            let route = doc
+                .routes
+                .get(&n.id)
+                .cloned()
+                .unwrap_or_else(|| policy.route(&n, &cx));
+            routes.insert(n.id.clone(), route);
+        }
     }
 
     /// Notes a notice site drawn.
@@ -285,7 +328,7 @@ pub(super) fn install(kernel: &dyn Bus, hub: &Store) {
 }
 
 /// Now, in milliseconds since 1970.
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     use web_time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -357,13 +400,47 @@ impl AppHandle {
         emit_with::<NoticeDismissed>(self, NoticeIds::one(id), ());
     }
 
+    /// Says notices were read (`pop.notice.seen`), in one message.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn see_notices(&self, ids: impl IntoIterator<Item = NoticeId>) {
+        let ids = NoticeIds::new(ids);
+        if !ids.ids.is_empty() {
+            emit_with::<NoticeSeen>(self, ids, ());
+        }
+    }
+
+    /// Says the user put notices away (`pop.notice.dismissed`), in one
+    /// message.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn dismiss_notices(&self, ids: impl IntoIterator<Item = NoticeId>) {
+        let ids = NoticeIds::new(ids);
+        if !ids.ids.is_empty() {
+            emit_with::<NoticeDismissed>(self, ids, ());
+        }
+    }
+
     /// The last notices raised, oldest first, as [`NOTICE_STORE`] keeps
-    /// them (at most [`NoticeStore::DEFAULT_BOUND`]).
+    /// them (at most [`NoticeStore::DEFAULT_BOUND`], none older than
+    /// [`NoticeStore::DEFAULT_MAX_AGE_MS`] but errors not seen yet).
     ///
     /// <div class="warning">Experimental: may change in any release
     /// (docs/stability.md).</div>
     pub fn notices(&self) -> Vec<Kept> {
         lock(&self.0.bus.notices.store).list().cloned().collect()
+    }
+
+    /// How many notices the store keeps (500 by default) and for how long,
+    /// in milliseconds (30 days by default); an error not seen yet stays
+    /// until it is seen.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn set_notice_limits(&self, bound: usize, max_age_ms: u64) {
+        lock(&self.0.bus.notices.store).set_limits(bound, max_age_ms);
     }
 
     /// Installs the application's routing policy in place of egui-pop's

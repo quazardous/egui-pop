@@ -2113,6 +2113,54 @@ egui-pop-nothing-matches = Nothing matches.
 
 egui-pop-notice-close = Close: { $text }
 
+egui-pop-notices-all-nodes = All nodes
+
+egui-pop-notices-all-origins = All origins
+
+egui-pop-notices-all-severities = All severities
+
+egui-pop-notices-clear-seen = Clear seen
+
+egui-pop-notices-copy-all = Copy all
+
+egui-pop-notices-dismiss = Dismiss: { $text }
+
+egui-pop-notices-empty = No notices.
+
+egui-pop-notices-errors = { $count } errors
+
+egui-pop-notices-errors-one = 1 error
+
+egui-pop-notices-mark-seen = Mark all seen
+
+egui-pop-notices-node = Node
+
+egui-pop-notices-none-unseen = No new errors or warnings
+
+egui-pop-notices-origin = Origin
+
+egui-pop-notices-origin-background = Background
+
+egui-pop-notices-origin-node = Other nodes
+
+egui-pop-notices-origin-system = System
+
+egui-pop-notices-origin-user = You
+
+egui-pop-notices-resolved = Resolved
+
+egui-pop-notices-search = Search notices
+
+egui-pop-notices-severity = Severity
+
+egui-pop-notices-title = Notices
+
+egui-pop-notices-unseen = { $counts } not yet seen
+
+egui-pop-notices-warnings = { $count } warnings
+
+egui-pop-notices-warnings-one = 1 warning
+
 egui-pop-number-decrease = Decrease { $label }
 
 egui-pop-number-increase = Increase { $label }

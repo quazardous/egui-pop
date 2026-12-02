@@ -71,6 +71,7 @@ mod menus;
 mod mounts;
 mod notice_route;
 mod notices_bus;
+mod notices_panel;
 mod origins;
 mod overlay_bus;
 mod paint_guard;

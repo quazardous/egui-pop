@@ -2104,6 +2104,54 @@ egui-pop-command-failed = { $command } n’a pas abouti
 
 egui-pop-notice-close = Fermer : { $text }
 
+egui-pop-notices-title = Notifications
+
+egui-pop-notices-errors-one = 1 erreur
+
+egui-pop-notices-errors = { $count } erreurs
+
+egui-pop-notices-warnings-one = 1 avertissement
+
+egui-pop-notices-warnings = { $count } avertissements
+
+egui-pop-notices-unseen = Pas encore vus : { $counts }
+
+egui-pop-notices-none-unseen = Aucune nouvelle erreur ni aucun nouvel avertissement
+
+egui-pop-notices-empty = Aucune notification.
+
+egui-pop-notices-severity = Gravité
+
+egui-pop-notices-all-severities = Toutes les gravités
+
+egui-pop-notices-origin = Origine
+
+egui-pop-notices-all-origins = Toutes les origines
+
+egui-pop-notices-node = Nœud
+
+egui-pop-notices-all-nodes = Tous les nœuds
+
+egui-pop-notices-search = Rechercher dans les notifications
+
+egui-pop-notices-origin-user = Vous
+
+egui-pop-notices-origin-background = Arrière-plan
+
+egui-pop-notices-origin-node = Autres nœuds
+
+egui-pop-notices-origin-system = Système
+
+egui-pop-notices-mark-seen = Tout marquer comme vu
+
+egui-pop-notices-copy-all = Tout copier
+
+egui-pop-notices-clear-seen = Effacer les vues
+
+egui-pop-notices-dismiss = Retirer : { $text }
+
+egui-pop-notices-resolved = Résolu
+
 egui-pop-toast-error = Erreur
 
 egui-pop-toast-info = Information

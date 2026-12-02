@@ -145,3 +145,79 @@ fn the_store_marks_seen_and_resolved_and_drops_dismissed() {
     assert_eq!(store.len(), 1);
     assert!(store.get(&"a".into()).is_none());
 }
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+#[test]
+fn the_store_keeps_500_notices_or_30_days_and_unseen_errors_until_seen() {
+    let now = 100 * DAY_MS;
+    let mut store = NoticeStore::default();
+    assert_eq!(store.bound(), 500);
+    assert_eq!(store.max_age_ms(), 30 * DAY_MS);
+    // An error first, never seen: it outlives the bound.
+    store.add(Notice::error("disk full").id("e1").at_ms(now));
+    for i in 0..600 {
+        store.add(Notice::info(format!("#{i}")).id(format!("i{i}")).at_ms(now));
+    }
+    assert_eq!(store.len(), 500);
+    assert_eq!(store.list().next().unwrap().notice.id, NoticeId::new("e1"));
+    assert_eq!(store.list().nth(1).unwrap().notice.headline, "#101");
+    // Seen, it goes with the next notice past the bound.
+    store.see(&["e1".into()]);
+    store.add(Notice::info("one more").id("i600").at_ms(now));
+    assert!(store.get(&"e1".into()).is_none());
+    assert_eq!(store.len(), 500);
+
+    // 30 days: older ones go, an unseen error stays.
+    let mut store = NoticeStore::default();
+    let old = now - 31 * DAY_MS;
+    store.add(Notice::info("old info").id("a").at_ms(old));
+    store.add(Notice::error("old error").id("b").at_ms(old));
+    store.add(Notice::error("old error seen").id("c").at_ms(old));
+    store.add(Notice::warning("recent").id("d").at_ms(now - DAY_MS));
+    store.see(&["c".into()]);
+    let rev = store.rev();
+    assert_eq!(store.prune(now), 2);
+    assert!(store.rev() > rev, "a prune moves the revision");
+    let ids: Vec<&str> = store.list().map(|k| k.notice.id.as_str()).collect();
+    assert_eq!(ids, ["b", "d"]);
+}
+
+#[test]
+fn the_notices_document_round_trips_and_tolerates_old_files() {
+    use egui_pop_model::notice::{NoticesDoc, notices_schema};
+    let now = 100 * DAY_MS;
+    let mut store = NoticeStore::default();
+    for _ in 0..3 {
+        let id = store.next_id();
+        store.add(Notice::warning("w").id(id).at_ms(now - DAY_MS));
+    }
+    store.see(&["n1".into()]);
+    store.resolve(&["n2".into()]);
+    let text = notices_schema().save(&store.to_doc()).unwrap();
+    assert!(text.contains("\"version\": 1"), "{text}");
+    assert!(text.contains("\"kind\": \"notices\""), "{text}");
+    let doc = notices_schema().load::<NoticesDoc>(&text).unwrap().value;
+    // A new session: one raised before the load stays after the saved.
+    let mut back = NoticeStore::default();
+    let first = back.next_id();
+    back.add(Notice::info("raised at start").id(first).at_ms(now));
+    back.restore(&doc, now);
+    let ids: Vec<&str> = back.list().map(|k| k.notice.id.as_str()).collect();
+    // `n1` raised at start replaced the saved `n1`; the next id goes past.
+    assert_eq!(ids, ["n2", "n3", "n1"]);
+    assert!(back.get(&"n2".into()).unwrap().resolved);
+    assert_eq!(back.next_id(), NoticeId::new("n4"));
+    // A file without a version or the newer fields still reads.
+    let old = r#"{"notices": [{"notice": {"severity": "error", "headline": "x", "id": "n9"}}]}"#;
+    let doc = notices_schema().load::<NoticesDoc>(old).unwrap();
+    assert_eq!(doc.from_version, 0);
+    assert_eq!(doc.value.notices.len(), 1);
+    assert!(!doc.value.notices[0].seen);
+    // Another kind of file is refused (the application starts empty).
+    assert!(
+        notices_schema()
+            .load::<NoticesDoc>(r#"{"kind": "keymap"}"#)
+            .is_err()
+    );
+}

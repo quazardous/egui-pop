@@ -34,7 +34,7 @@
 
 pub mod route;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -379,14 +379,19 @@ pub struct Kept {
     pub resolved: bool,
 }
 
-/// The last notices raised, oldest first, at most [`NoticeStore::bound`]:
-/// the oldest goes when a new one comes past it. Seen and resolved
-/// notices are marked; dismissed ones leave.
+/// The last notices raised, oldest first, at most [`NoticeStore::bound`]
+/// and none older than [`NoticeStore::max_age_ms`], whichever keeps
+/// fewer: the oldest goes when a new one comes past the bound, and
+/// [`NoticeStore::prune`] drops the old ones. An error not seen yet stays
+/// until it is seen, past both. Seen and resolved notices are marked;
+/// dismissed ones leave.
 #[derive(Clone, Debug)]
 pub struct NoticeStore {
     kept: VecDeque<Kept>,
     bound: usize,
+    max_age_ms: u64,
     next: u64,
+    rev: u64,
 }
 
 impl Default for NoticeStore {
@@ -395,21 +400,58 @@ impl Default for NoticeStore {
     }
 }
 
+/// An error not seen yet: kept past the bound and the age.
+fn kept_anyway(k: &Kept) -> bool {
+    !k.seen && k.notice.severity == Severity::Error
+}
+
 impl NoticeStore {
     /// How many notices a store keeps by default.
-    pub const DEFAULT_BOUND: usize = 200;
+    pub const DEFAULT_BOUND: usize = 500;
 
-    /// A store keeping at most `bound` notices (at least one).
+    /// How old a notice a store keeps by default: 30 days, in
+    /// milliseconds.
+    pub const DEFAULT_MAX_AGE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+
+    /// A store keeping at most `bound` notices (at least one), for
+    /// [`NoticeStore::DEFAULT_MAX_AGE_MS`].
     pub fn new(bound: usize) -> Self {
         Self {
             kept: VecDeque::new(),
             bound: bound.max(1),
+            max_age_ms: Self::DEFAULT_MAX_AGE_MS,
             next: 1,
+            rev: 0,
         }
+    }
+
+    /// Keeping notices for `max_age_ms` milliseconds.
+    pub fn with_max_age(mut self, max_age_ms: u64) -> Self {
+        self.max_age_ms = max_age_ms;
+        self
     }
 
     pub fn bound(&self) -> usize {
         self.bound
+    }
+
+    /// Keeps at most `bound` notices (at least one), none older than
+    /// `max_age_ms` (errors not seen yet aside), from now on.
+    pub fn set_limits(&mut self, bound: usize, max_age_ms: u64) {
+        self.bound = bound.max(1);
+        self.max_age_ms = max_age_ms;
+        self.trim();
+    }
+
+    /// How old a notice it keeps, in milliseconds.
+    pub fn max_age_ms(&self) -> u64 {
+        self.max_age_ms
+    }
+
+    /// A number that changes whenever what it keeps changes (to save it
+    /// when it moved).
+    pub fn rev(&self) -> u64 {
+        self.rev
     }
 
     /// The id the next notice raised without one gets.
@@ -420,8 +462,10 @@ impl NoticeStore {
     }
 
     /// Keeps `notice` (one with the same id is replaced, in its place);
-    /// the oldest leaves past the bound.
+    /// the oldest leaves past the bound, unless it is an error not seen
+    /// yet.
     pub fn add(&mut self, notice: Notice) {
+        self.rev += 1;
         if let Some(k) = self.kept.iter_mut().find(|k| k.notice.id == notice.id) {
             *k = Kept {
                 notice,
@@ -435,9 +479,39 @@ impl NoticeStore {
             seen: false,
             resolved: false,
         });
-        while self.kept.len() > self.bound {
-            self.kept.pop_front();
+        self.trim();
+    }
+
+    /// Drops the oldest notices past the bound, errors not seen yet
+    /// aside.
+    fn trim(&mut self) {
+        let mut over = self.kept.len().saturating_sub(self.bound);
+        if over == 0 {
+            return;
         }
+        self.kept.retain(|k| {
+            if over > 0 && !kept_anyway(k) {
+                over -= 1;
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    /// Drops the notices older than [`NoticeStore::max_age_ms`] at
+    /// `now_ms` (milliseconds since 1970), errors not seen yet aside; how
+    /// many it dropped.
+    pub fn prune(&mut self, now_ms: u64) -> usize {
+        let since = now_ms.saturating_sub(self.max_age_ms);
+        let before = self.kept.len();
+        self.kept
+            .retain(|k| k.notice.at_ms >= since || kept_anyway(k));
+        let dropped = before - self.kept.len();
+        if dropped > 0 {
+            self.rev += 1;
+        }
+        dropped
     }
 
     /// Marks `ids` resolved; how many it held.
@@ -447,14 +521,21 @@ impl NoticeStore {
 
     /// Marks `ids` seen; how many it held.
     pub fn see(&mut self, ids: &[NoticeId]) -> usize {
-        self.mark(ids, |k| k.seen = true)
+        let n = self.mark(ids, |k| k.seen = true);
+        // An error seen may go now.
+        self.trim();
+        n
     }
 
     /// Drops `ids`; how many it held.
     pub fn dismiss(&mut self, ids: &[NoticeId]) -> usize {
         let before = self.kept.len();
         self.kept.retain(|k| !ids.contains(&k.notice.id));
-        before - self.kept.len()
+        let n = before - self.kept.len();
+        if n > 0 {
+            self.rev += 1;
+        }
+        n
     }
 
     fn mark(&mut self, ids: &[NoticeId], f: impl Fn(&mut Kept)) -> usize {
@@ -462,6 +543,9 @@ impl NoticeStore {
         for k in self.kept.iter_mut().filter(|k| ids.contains(&k.notice.id)) {
             f(k);
             n += 1;
+        }
+        if n > 0 {
+            self.rev += 1;
         }
         n
     }
@@ -483,4 +567,61 @@ impl NoticeStore {
     pub fn is_empty(&self) -> bool {
         self.kept.is_empty()
     }
+
+    /// What it keeps, as its document (`routes` left empty).
+    pub fn to_doc(&self) -> NoticesDoc {
+        NoticesDoc {
+            notices: self.kept.iter().cloned().collect(),
+            routes: BTreeMap::new(),
+            next: self.next,
+        }
+    }
+
+    /// Takes back the notices of a document saved before: they come
+    /// first, oldest first, then the ones kept since (a saved one with
+    /// the same id gives way to the one kept since); the next id goes
+    /// past both; then the bound and the age at `now_ms` apply.
+    pub fn restore(&mut self, doc: &NoticesDoc, now_ms: u64) {
+        let since = std::mem::take(&mut self.kept);
+        let mut kept: VecDeque<Kept> = doc
+            .notices
+            .iter()
+            .filter(|k| !since.iter().any(|s| s.notice.id == k.notice.id))
+            .cloned()
+            .collect();
+        kept.extend(since);
+        self.kept = kept;
+        let past = self
+            .kept
+            .iter()
+            .filter_map(|k| k.notice.id.as_str().strip_prefix('n')?.parse::<u64>().ok())
+            .max()
+            .map_or(0, |n| n + 1);
+        self.next = self.next.max(doc.next).max(past);
+        self.rev += 1;
+        self.trim();
+        self.prune(now_ms);
+    }
+}
+
+/// The notices kept, as saved between sessions (the `notices` document,
+/// [`notices_schema`]): each notice with whether it was seen and
+/// resolved, the route each was given, and the next id.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct NoticesDoc {
+    #[serde(default)]
+    pub notices: Vec<Kept>,
+    /// The route each notice was given, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub routes: BTreeMap<NoticeId, route::Route>,
+    /// The id the next notice raised gets (`n<next>`).
+    #[serde(default)]
+    pub next: u64,
+}
+
+/// The `notices` document's schema: version 1; a document without a
+/// version has its shape.
+pub fn notices_schema() -> crate::doc::Schema {
+    crate::doc::Schema::new("notices", 1).migration(0, crate::doc::same)
 }
