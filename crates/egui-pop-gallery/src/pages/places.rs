@@ -16,11 +16,16 @@
 //! page), the offline backup disk and its folders are dimmed, a folder,
 //! an album and a keyword are chosen together (a selected set), and the
 //! albums take a photo dragged from the chip above them (a hook on each
-//! row, through the drag session).
+//! row, through the drag session). Its trees draw VS Code's indent guides
+//! while the pointer is over the panel, the hovered row's parent's guide
+//! lit, and a compacted chain of folders (`raw / fuji / x-t5`) is one row
+//! whose each folder is clicked apart.
 
 use egui::Ui;
 use egui_pop::api::bus::drag;
-use egui_pop::api::files::places::{PlaceItem, PlaceSection, PlaceToggle, PlacesPanel};
+use egui_pop::api::files::places::{
+    IndentGuides, PlaceItem, PlaceSection, PlaceSegment, PlaceToggle, PlacesPanel,
+};
 use egui_pop::core::kit::Tone;
 use egui_pop::core::ui::{Space, UiPop};
 use egui_pop::core::widgets;
@@ -215,6 +220,13 @@ fn library_sections(state: &State) -> Vec<PlaceSection> {
                         PlaceItem::new("disk/2026", "2026")
                             .open_at_first(true)
                             .children([PlaceItem::new("disk/2026/trip", "Summer trip")]),
+                        // Folders with one child each, compacted on one
+                        // row: each folder clicked apart.
+                        PlaceItem::new("disk/raw/fuji/x-t5", "raw / fuji / x-t5").segments([
+                            PlaceSegment::new("disk/raw", "raw"),
+                            PlaceSegment::new("disk/raw/fuji", "fuji"),
+                            PlaceSegment::new("disk/raw/fuji/x-t5", "x-t5"),
+                        ]),
                     ]),
             )
             .item(
@@ -259,6 +271,8 @@ fn library(ui: &mut Ui, state: &mut State) {
     let mut dropped = None;
     let out = PlacesPanel::new("gallery.places.library", &sections)
         .selected_set(&set)
+        .indent_guides(IndentGuides::OnHover)
+        .indent_guide_highlight(true)
         .on_row(|ui, section, item, r| {
             // The albums take a photo: the page's own behaviour, on the row.
             if section.id != "albums" {
@@ -292,6 +306,11 @@ fn library(ui: &mut Ui, state: &mut State) {
             state.last = "scoped to all photos".to_owned();
             state.scopes = Default::default();
         }
+    }
+    if let Some(click) = out.segment {
+        // The page's choice: a segment scopes to its folder.
+        state.last = format!("scoped folders to {}", click.id);
+        state.scopes[0] = Some(click.id);
     }
     if let Some((id, open)) = out.expanded {
         if id == "Animals" {

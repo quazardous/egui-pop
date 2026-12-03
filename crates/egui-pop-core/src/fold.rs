@@ -454,6 +454,103 @@ impl<R> TreeRowResponse<R> {
     }
 }
 
+/// When a hand-built tree draws its indent guides: a thin line down each
+/// nesting level, as VS Code's explorer does (`renderIndentGuides`).
+/// Never by default, so that a tree looks as it always did.
+///
+/// Need (data): a tree of places whose levels are easy to follow (folders nested deep).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum IndentGuides {
+    /// No guides.
+    #[default]
+    Never,
+    /// Guides only while the pointer is over the tree (VS Code's
+    /// `onHover`).
+    OnHover,
+    /// Guides all the time.
+    Always,
+}
+
+/// One row of a tree, as [`IndentGuides::paint`] needs it: its depth (0
+/// at the top) and its rectangle, whose left edge is where the tree's
+/// first level starts (a [`TreeRow`]'s whole row).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuideRow {
+    pub depth: usize,
+    pub rect: egui::Rect,
+}
+
+impl IndentGuides {
+    /// Paints the guides of `rows` (in the order drawn, one tree) when
+    /// this mode says so, `area` the tree's whole room (the pointer over
+    /// it shows the guides in [`IndentGuides::OnHover`]). The guide of
+    /// level `k` runs down every row deeper than `k`, through the centre
+    /// of the disclosure column of its ancestor at level `k` (one
+    /// `spacing.indent` per level), unbroken across the gaps between
+    /// rows. With `highlight`, the guide of the hovered row's parent (the
+    /// run of its siblings) is drawn in the kit's `list-guide` `hover`
+    /// state, the others at `rest`. Says whether any guide was drawn.
+    pub fn paint(self, ui: &Ui, area: egui::Rect, rows: &[GuideRow], highlight: bool) -> bool {
+        let over = ui.rect_contains_pointer(area);
+        let shown = match self {
+            IndentGuides::Never => false,
+            IndentGuides::OnHover => over,
+            IndentGuides::Always => true,
+        };
+        if !shown || rows.iter().all(|r| r.depth == 0) {
+            return false;
+        }
+        let pointer = ui.ctx().pointer_hover_pos().filter(|_| over);
+        let hovered = pointer.and_then(|p| {
+            rows.iter()
+                .position(|r| r.rect.y_range().contains(p.y) && r.rect.x_range().contains(p.x))
+        });
+        let indent = ui.spacing().indent;
+        let kit = Kit::of(ui.ctx());
+        let cx = crate::kit::KitCx {
+            painter: ui.painter(),
+            ppp: ui.ctx().pixels_per_point(),
+        };
+        let deepest = rows.iter().map(|r| r.depth).max().unwrap_or(0);
+        for level in 0..deepest {
+            let mut at = 0;
+            while at < rows.len() {
+                if rows[at].depth <= level {
+                    at += 1;
+                    continue;
+                }
+                let start = at;
+                while at < rows.len() && rows[at].depth > level {
+                    at += 1;
+                }
+                let run = start..at;
+                let lit = highlight
+                    && hovered.is_some_and(|h| run.contains(&h) && rows[h].depth == level + 1);
+                let first = rows[start].rect;
+                let x = first.left() + indent * level as f32 + indent / 2.0;
+                let line = egui::Rect::from_min_max(
+                    egui::pos2(x, first.top()),
+                    egui::pos2(x, rows[at - 1].rect.bottom()),
+                );
+                kit.list_guide.paint(
+                    &cx,
+                    &crate::kit::Part {
+                        rect: line,
+                        room: line,
+                        state: if lit {
+                            crate::kit::State::HOVER
+                        } else {
+                            crate::kit::State::REST
+                        },
+                        label: None,
+                    },
+                );
+            }
+        }
+        true
+    }
+}
+
 /// A toggle's mark: the kit's disclosure glyph, in the colour of the
 /// toggle's state, its focus shown by the kit's ring.
 fn paint_toggle(ui: &Ui, r: &Response, open: bool) {

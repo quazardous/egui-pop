@@ -5,7 +5,9 @@ use egui::Key;
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use egui_pop_api::files::places::{PlaceItem, PlaceSection, PlacesPanel};
+use egui_pop_api::files::places::{
+    IndentGuides, PlaceItem, PlaceSection, PlaceSegment, PlaceSegmentClick, PlacesPanel,
+};
 
 #[derive(Default)]
 struct Panel {
@@ -623,4 +625,185 @@ fn a_badge_icon_shows_its_tooltip_and_joins_the_description() {
     h.get_by_label("NAS").click();
     h.run();
     assert_eq!(h.state().chosen, [("nodes".into(), "nas".into())]);
+}
+
+/// A tree three levels deep, its branches open, in a panel drawing its
+/// indent guides in `mode`.
+#[derive(Default)]
+struct Guides {
+    mode: IndentGuides,
+    segments: Vec<PlaceSegmentClick>,
+    chosen: Vec<String>,
+}
+
+fn guides_sections() -> Vec<PlaceSection> {
+    vec![
+        PlaceSection::new("folders", "Folders").item(
+            PlaceItem::new("disk", "Photos disk")
+                .open_at_first(true)
+                .children([
+                    PlaceItem::new("2026", "2026")
+                        .open_at_first(true)
+                        .children([PlaceItem::new("2026/summer", "Summer trip")]),
+                    PlaceItem::new("a/b/c", "a / b / c").segments([
+                        PlaceSegment::new("a", "a"),
+                        PlaceSegment::new("a/b", "b"),
+                        PlaceSegment::new("a/b/c", "c").name("/photos/a/b/c"),
+                    ]),
+                ]),
+        ),
+    ]
+}
+
+fn guides(mode: IndentGuides) -> Harness<'static, Guides> {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(260.0, 400.0))
+        .build_ui_state(
+            |ui, g: &mut Guides| {
+                let sections = guides_sections();
+                let out = PlacesPanel::new("test.guides", &sections)
+                    .indent_guides(g.mode)
+                    .indent_guide_highlight(true)
+                    .show(ui);
+                if let Some(click) = out.segment {
+                    g.segments.push(click);
+                }
+                if let Some((_, item)) = out.chosen {
+                    g.chosen.push(item.id);
+                }
+            },
+            Guides {
+                mode,
+                ..Guides::default()
+            },
+        );
+    h.run();
+    h
+}
+
+/// The vertical lines painted in `colour`.
+fn lines_in(h: &Harness<'_, Guides>, colour: egui::Color32) -> usize {
+    h.output()
+        .shapes
+        .iter()
+        .filter(|s| match &s.shape {
+            egui::Shape::LineSegment { points, stroke } => {
+                points[0].x == points[1].x && stroke.color == colour
+            }
+            _ => false,
+        })
+        .count()
+}
+
+fn guide_colours(h: &Harness<'_, Guides>) -> (egui::Color32, egui::Color32) {
+    let kit = egui_pop_core::kit::Kit::of(&h.ctx);
+    let colour = |state| kit.list_guide.style(state).border_color;
+    (
+        colour(egui_pop_core::kit::State::REST),
+        colour(egui_pop_core::kit::State::HOVER),
+    )
+}
+
+#[test]
+fn indent_guides_on_hover_show_only_while_the_pointer_is_over_the_tree() {
+    let mut h = guides(IndentGuides::OnHover);
+    let (rest, lit) = guide_colours(&h);
+    assert_ne!(rest, lit, "the highlight stands out");
+    h.hover_at(egui::pos2(130.0, 390.0));
+    h.run();
+    assert_eq!(lines_in(&h, rest) + lines_in(&h, lit), 0, "no guides away");
+    // On a row two levels deep: a guide down each of its two levels, its
+    // parent's highlighted.
+    let summer = h.get_by_label("Summer trip").rect().center();
+    h.hover_at(summer);
+    h.run();
+    assert_eq!(lines_in(&h, lit), 1, "its parent's guide is lit");
+    assert_eq!(lines_in(&h, rest), 1, "its grandparent's guide at rest");
+    h.hover_at(egui::pos2(130.0, 390.0));
+    h.run();
+    assert_eq!(lines_in(&h, rest) + lines_in(&h, lit), 0, "gone again");
+}
+
+#[test]
+fn indent_guides_never_and_always_ignore_the_pointer() {
+    let mut h = guides(IndentGuides::Never);
+    let (rest, lit) = guide_colours(&h);
+    let summer = h.get_by_label("Summer trip").rect().center();
+    h.hover_at(summer);
+    h.run();
+    assert_eq!(lines_in(&h, rest) + lines_in(&h, lit), 0, "never: none");
+    let mut h = guides(IndentGuides::Always);
+    h.hover_at(egui::pos2(130.0, 390.0));
+    h.run();
+    assert_eq!(lines_in(&h, rest), 2, "always: one per level, none lit");
+    assert_eq!(lines_in(&h, lit), 0);
+}
+
+#[test]
+fn a_segmented_row_reports_the_segment_clicked_each_one_named() {
+    let mut h = guides(IndentGuides::Never);
+    let link = |h: &Harness<'_, Guides>, label: &str| {
+        let n = h
+            .query_all_by_label(label)
+            .find(|n| n.accesskit_node().role() == Role::Link)
+            .unwrap_or_else(|| panic!("a segment named {label}"));
+        n.rect()
+    };
+    // Each segment its own node, named by the chain up to it or its own
+    // name; the row still said by its name.
+    let a = link(&h, "a");
+    let b = link(&h, "a / b");
+    let c = link(&h, "/photos/a/b/c");
+    assert!(
+        a.right() < b.left() && b.right() < c.left(),
+        "{a:?} {b:?} {c:?}"
+    );
+    assert!(
+        h.query_all_by_label("a / b / c")
+            .any(|n| n.accesskit_node().role() == Role::Button)
+    );
+    // The pointer on a segment underlines it alone.
+    h.hover_at(b.center());
+    h.run();
+    let underlines = h
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::LineSegment { points, .. } if points[0].y == points[1].y => {
+                Some(points[0].x..=points[1].x)
+            }
+            _ => None,
+        })
+        .filter(|x| x.start() >= &a.left() && x.end() <= &c.right())
+        .collect::<Vec<_>>();
+    assert_eq!(underlines.len(), 1, "{underlines:?}");
+    assert!(underlines[0].start() >= &b.left() && underlines[0].end() <= &b.right());
+    // A click on the second segment reports the second, not the row.
+    click_at(&mut h, b.center());
+    let clicks = &h.state().segments;
+    assert_eq!(clicks.len(), 1);
+    assert_eq!(clicks[0].index, 1);
+    assert_eq!(clicks[0].id, "a/b");
+    assert_eq!(clicks[0].item.id, "a/b/c");
+    assert_eq!(clicks[0].section, "folders");
+    assert!(h.state().chosen.is_empty(), "the host decides");
+    // The row outside its segments is chosen as any row.
+    let row = h
+        .query_all_by_label("a / b / c")
+        .find(|n| n.accesskit_node().role() == Role::Button)
+        .unwrap()
+        .rect();
+    click_at(&mut h, egui::pos2(row.right() - 4.0, row.center().y));
+    assert_eq!(h.state().chosen, ["a/b/c"]);
+}
+
+/// A pointer click at `at`: moved there, pressed and released.
+fn click_at(h: &mut Harness<'_, Guides>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.run();
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
 }

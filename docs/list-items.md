@@ -131,7 +131,11 @@ property for screen readers; `show` takes any content.
   while `disabled`, and the `muted` tone for trailing text and property
   names.
 - `list-guide`: an indent guide, the `outline` handler's line along a
-  part with no width (`border.default`, one point).
+  part with no width (`list-guide.rest.border-color`, `border.default`,
+  and `list-guide.rest.border-width`, one point). Its `hover` state
+  (`list-guide.hover.border-color`, `text.muted`) is the lit guide of the
+  hovered row's parent, in a places panel that asks for it
+  (`PlacesPanel::indent_guide_highlight`).
 - The action buttons are `icon-button`s; their icon is in the row's muted
   tone until hovered or focused. The arrow is the kit's disclosure glyphs.
 
