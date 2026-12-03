@@ -488,8 +488,17 @@ fn release(app: &AppHandle, wizard: &str) {
     held.0.borrow_mut().retain(|_, (w, _)| w != wizard);
 }
 
+/// Lets go of the panels of wizards whose window is gone (closed
+/// without the wizard seeing it).
+fn forget_closed(app: &AppHandle) {
+    let shown: Vec<WindowId> = app.windows().into_iter().map(|w| w.id).collect();
+    let held = app.local::<Held>();
+    held.0.borrow_mut().retain(|_, (_, w)| shown.contains(w));
+}
+
 /// Whether one of these windows shows an activity wizard.
 fn wizard_window(app: &AppHandle, window: &str) -> bool {
+    forget_closed(app);
     let held = app.local::<Held>();
     let held = held.0.borrow();
     held.values().any(|(_, w)| w.as_str() == window)
@@ -524,6 +533,7 @@ impl AppHandle {
 
     /// The window of the activity wizard holding `panel`, while one does.
     pub fn wizard_holding(&self, panel: &PanelId) -> Option<WindowId> {
+        forget_closed(self);
         let held = self.local::<Held>();
         let held = held.0.borrow();
         held.get(panel).map(|(_, w)| w.clone())

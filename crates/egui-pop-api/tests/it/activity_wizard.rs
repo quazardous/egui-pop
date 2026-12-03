@@ -131,8 +131,8 @@ fn the_wizard_walks_its_steps_and_commits_only_on_finish() {
     // Step 1: its region's panel, Next greyed until a source is picked.
     assert!(has(&m, v, "sources body"), "{:?}", m.names(v));
     assert!(!has(&m, v, "photos body"));
-    let (_, next_on) = m.node(v, "Next").unwrap();
-    assert!(!next_on, "Next waits for the step to be ready");
+    let (_, disabled) = m.node(v, "Next").unwrap();
+    assert!(disabled, "Next waits for the step to be ready");
     click_named(&mut m, v, "Next");
     assert!(seen.borrow().entered.is_empty());
     seen.borrow_mut().picked = true;
@@ -180,6 +180,16 @@ fn cancel_and_closing_the_window_commit_nothing() {
     m.root_pass();
     assert_eq!(seen.borrow().cancelled, 1);
     assert!(seen.borrow().committed.is_empty());
+    assert_eq!(m.app().wizard_holding(&SOURCES), None);
+
+    // Closed by the application, unseen by the wizard: its panels free.
+    let seen = Rc::new(RefCell::new(Seen::default()));
+    let (mut m, _) = opened(&seen);
+    assert!(m.app().wizard_holding(&SOURCES).is_some());
+    m.app().close_window(&WindowId::new("import"));
+    m.root_pass();
+    let shown: Vec<_> = m.app().windows().into_iter().map(|w| w.id).collect();
+    assert_eq!(m.app().wizard_holding(&SOURCES), None, "{shown:?}");
 }
 
 #[test]
