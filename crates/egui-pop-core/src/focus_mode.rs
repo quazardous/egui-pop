@@ -19,8 +19,14 @@
 //! - KDE: `kreadconfig6` (or `5`) `--file kwinrc --group Windows --key
 //!   FocusPolicy` (`ClickToFocus`, or `FocusFollowsMouse`,
 //!   `FocusUnderMouse`, `FocusStrictlyUnderMouse` for hover);
-//! - Windows: the active window tracking bit of `UserPreferencesMask`
-//!   (as `SPI_GETACTIVEWINDOWTRACKING` reports it), read with `reg query`;
+//! - Windows: nothing read here, click. Spawning `reg query` flashed a
+//!   console window at every start, and this crate has no registry
+//!   access (no unsafe code, no Windows dependency). The registry is
+//!   read in-process by `egui_pop_platform::focus` (the active window
+//!   tracking bit of `UserPreferencesMask`, as
+//!   `SPI_GETACTIVEWINDOWTRACKING` reports it, mapped by
+//!   [`windows_mask`]): give its `read()` to `AppBuilder::system_focus`,
+//!   or install its `FocusModePlugin`;
 //! - macOS and anything else: click.
 //!
 //! The environment variable [`ENV`] (`click` or `hover`) stands in for
@@ -122,17 +128,25 @@ pub fn kde(said: &str) -> Option<FocusMode> {
     }
 }
 
-/// Windows' `UserPreferencesMask` as `reg query` prints it: its first
-/// byte's lowest bit is active window tracking (hover).
+/// Windows' `UserPreferencesMask` from its first byte: the lowest bit
+/// is active window tracking (hover), what
+/// `SPI_GETACTIVEWINDOWTRACKING` reports.
+pub fn windows_mask(first: u8) -> FocusMode {
+    if first & 1 == 1 {
+        FocusMode::Hover
+    } else {
+        FocusMode::Click
+    }
+}
+
+/// Windows' `UserPreferencesMask` as `reg query` prints it (see
+/// [`windows_mask`]). Nothing here runs `reg` any more; kept for
+/// readers of a saved `reg query` output.
 pub fn windows(said: &str) -> Option<FocusMode> {
     let line = said.lines().find(|l| l.contains("REG_BINARY"))?;
     let hex = line.split_whitespace().last()?;
     let first = u8::from_str_radix(hex.get(..2)?, 16).ok()?;
-    Some(if first & 1 == 1 {
-        FocusMode::Hover
-    } else {
-        FocusMode::Click
-    })
+    Some(windows_mask(first))
 }
 
 /// The window manager's way from what a reader would see: the
@@ -156,16 +170,9 @@ pub fn read_system_with(
     }
     let found = |mode: Option<FocusMode>, from| mode.map(|mode| SystemFocus { mode, from });
     if cfg!(windows) {
-        let said = run(
-            "reg",
-            &[
-                "query",
-                r"HKCU\Control Panel\Desktop",
-                "/v",
-                "UserPreferencesMask",
-            ],
-        );
-        return found(said.as_deref().and_then(windows), Some("Windows")).unwrap_or_default();
+        // No helper program: `reg` would flash a console window. The
+        // registry is read in-process by `egui_pop_platform::focus`.
+        return SystemFocus::default();
     }
     if desktop.to_uppercase().contains("KDE") {
         for tool in ["kreadconfig6", "kreadconfig5"] {
@@ -192,8 +199,9 @@ pub fn read_system_with(
     found(said.as_deref().and_then(gnome), Some("GNOME")).unwrap_or_default()
 }
 
-/// The window manager's way, read now (a short subprocess on Linux and
-/// Windows; click on macOS and on the web).
+/// The window manager's way, read now (a short subprocess on Linux;
+/// click on Windows, macOS and the web: `egui_pop_platform::focus::read`
+/// reads Windows' registry in-process).
 pub fn read_system() -> SystemFocus {
     let env = std::env::var(ENV).ok();
     if cfg!(any(target_arch = "wasm32", target_os = "macos")) && env.is_none() {
@@ -384,6 +392,17 @@ mod tests {
             Some(FocusMode::Hover)
         );
         assert_eq!(windows("ERROR"), None);
+    }
+
+    #[test]
+    fn the_registry_byte_maps_to_a_mode() {
+        // Windows' default mask starts with 0x9E: no active window tracking.
+        assert_eq!(windows_mask(0x9E), FocusMode::Click);
+        assert_eq!(windows_mask(0x9F), FocusMode::Hover);
+        assert_eq!(windows_mask(0x00), FocusMode::Click);
+        assert_eq!(windows_mask(0x01), FocusMode::Hover);
+        assert_eq!(windows_mask(0xFE), FocusMode::Click);
+        assert_eq!(windows_mask(0xFF), FocusMode::Hover);
     }
 
     #[test]

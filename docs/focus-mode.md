@@ -8,7 +8,9 @@ clicks; in **hover** mode the surface under the pointer gets the keys
 desktop.
 
 By default `run_native` asks the desktop once, at start, through a
-helper program (`gsettings`, `kreadconfig6`, `reg`). With
+helper program (`gsettings`, `kreadconfig6`). On Windows it reads
+nothing and takes click: a helper (`reg`) would flash a console window
+at every start, and `egui-pop-core` has no registry access. With
 `egui-pop-platform` (feature `platform`, or `platform-focus` alone) the
 same answers are read in the process, and followed while the
 application runs:
