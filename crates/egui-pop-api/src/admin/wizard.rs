@@ -36,6 +36,9 @@
 //! then closes the wizard (and the Settings app, when the wizard opened
 //! it).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use egui::accesskit::Role;
 use egui::{Align, Key, Modifiers, Ui};
 use egui_pop_core::a11y;
@@ -50,11 +53,14 @@ use egui_pop_model::admin::wizard::{Judge, SUMMARY};
 use egui_pop_model::admin::{
     Check, Field, FieldKind, Flow, Item, Step, Tone, Wizard, cell_text, holds,
 };
+use egui_pop_model::commands::Origin;
 use egui_pop_model::ids::CommandId;
+use egui_pop_model::mount::ClaimKey;
 use serde_json::{Value as Json, json};
 
 use super::{ADMIN, Admin, shell};
 use crate::app::AppHandle;
+use crate::dialogs::CustomPass;
 use crate::strings as txt;
 
 /// Opens a wizard (`{"id", "step", "values"}`).
@@ -87,6 +93,9 @@ pub(super) struct Running {
     /// A focus screen: drawn over the main window's whole page, whatever
     /// the app's window setting, the shell's bars and centre hidden.
     pub focus: bool,
+    /// A sheet ([`Admin::open_sheet_wizard`]): the id of the custom dialog
+    /// it is drawn in, over the window it was opened from.
+    pub sheet: Option<u64>,
 }
 
 /// A field's own check, in words.
@@ -160,6 +169,69 @@ impl Admin {
         self.open_wizard_as(app, id, step, values, true)
     }
 
+    /// Opens a wizard as [`Admin::open_wizard`] does, as a sheet: a
+    /// window-modal dialog over the window it is opened from (the window
+    /// drawn, or the one whose command opened it), which blocks that
+    /// window alone; the other windows keep working. For a short wizard of
+    /// one to three steps of form fields. The Settings app does not open.
+    /// Finishing runs the wizard's command, its answer to whatever opened
+    /// it, and closes the sheet; Cancel, Escape, or the window closing
+    /// end it with nothing run. Refused while another wizard runs.
+    pub fn open_sheet_wizard(
+        &self,
+        app: &AppHandle,
+        id: &str,
+        step: Option<&str>,
+        values: Values,
+    ) -> Result<Json, String> {
+        if let Some(r) = self.running() {
+            return Err(format!("the wizard `{}` is running", r.flow.wizard));
+        }
+        let me = app.service(&ADMIN).ok_or("no admin")?;
+        let dialogs = app
+            .service(&crate::dialogs::DIALOGS)
+            .ok_or("a sheet needs the dialogs plugin")?;
+        let tree = self.tree(app);
+        let w = tree.wizard(id).ok_or_else(|| format!("no wizard `{id}`"))?;
+        let (flow, refused) = self.judging(app, |j| {
+            let mut f = Flow::start(w, &j.base, values);
+            let refused = step.and_then(|s| f.go(w, j, s).err());
+            (f, refused)
+        });
+        let title = w.meta.title.clone();
+        *lock(&self.wizard) = Some(Running {
+            flow,
+            opened: false,
+            refused,
+            focus: false,
+            sheet: None,
+        });
+        let custom = crate::dialogs::Custom::closing(&title)
+            .own_footer()
+            .claims(&[ClaimKey::Escape])
+            .size(SHEET_SIZE[0], SHEET_SIZE[1]);
+        let guard = SheetGuard {
+            admin: me.clone(),
+            id: Arc::new(AtomicU64::new(0)),
+        };
+        let shared = guard.id.clone();
+        let opened = dialogs.open_custom(app, custom, move |ui, app, pass| {
+            sheet(ui, app, &guard.admin, pass);
+        });
+        let dialog = match opened {
+            Ok(d) => d,
+            Err(e) => {
+                lock(&self.wizard).take();
+                return Err(e);
+            }
+        };
+        shared.store(dialog, Ordering::Relaxed);
+        if let Some(r) = lock(&self.wizard).as_mut() {
+            r.sheet = Some(dialog);
+        }
+        Ok(self.wizard_state(app))
+    }
+
     /// Whether a wizard opened as a focus screen is running.
     pub fn focus_screen(&self) -> bool {
         lock(&self.wizard).as_ref().is_some_and(|r| r.focus)
@@ -186,6 +258,7 @@ impl Admin {
             opened,
             refused,
             focus,
+            sheet: None,
         });
         lock(&self.state).open = true;
         self.refresh();
@@ -264,7 +337,7 @@ impl Admin {
         }
         // Its failure shows once the wizard closed (a toast by default).
         app.run_reported(id, args.clone(), format!("settings/wizard/{wizard}"));
-        self.end_wizard(app);
+        self.end_wizard(app, true);
         let done = json!({ "finished": wizard, "command": command, "args": args });
         *lock(&self.finished) = Some(done.clone());
         Ok(done)
@@ -294,22 +367,40 @@ impl Admin {
             let dialogs = app
                 .service(&crate::dialogs::DIALOGS)
                 .ok_or("something was entered: cancel with `force` to lose it")?;
-            dialogs.open(
-                crate::dialogs::Confirm::new(&title, &verb, CMD_WIZARD_CANCEL)
-                    .detail(&text)
-                    .args(json!({ "force": true }))
-                    .danger(),
-            );
+            let ask = crate::dialogs::Confirm::new(&title, &verb, CMD_WIZARD_CANCEL)
+                .detail(&text)
+                .args(json!({ "force": true }))
+                .danger();
+            // Over a sheet, in front of it: queued, it would wait behind
+            // the sheet it asks about.
+            if run.sheet.is_some() {
+                dialogs.open_now(ask);
+            } else {
+                dialogs.open(ask);
+            }
             return Ok(json!({ "asked": true }));
         }
-        self.end_wizard(app);
+        self.end_wizard(app, false);
         Ok(json!({ "cancelled": run.flow.wizard }))
     }
 
     /// Ends the wizard running; the Settings app closes when the wizard
-    /// opened it.
-    fn end_wizard(&self, app: &AppHandle) {
+    /// opened it, a sheet's dialog is answered (accepted when `finished`).
+    fn end_wizard(&self, app: &AppHandle, finished: bool) {
         let run = lock(&self.wizard).take();
+        if let Some(id) = run.as_ref().and_then(|r| r.sheet) {
+            if let Some(d) = app.service(&crate::dialogs::DIALOGS) {
+                let answer = if finished {
+                    crate::dialogs::Answer::Accept {
+                        values: Default::default(),
+                    }
+                } else {
+                    crate::dialogs::Answer::Cancel
+                };
+                d.give(id, answer, Origin::User);
+            }
+            return;
+        }
         if run.is_some_and(|r| r.opened) {
             self.close(app);
         } else {
@@ -366,6 +457,7 @@ impl Admin {
                 "dirty": f.dirty(),
                 "canFinish": f.first_blocked(w, j).is_none(),
                 "focus": run.focus,
+                "sheet": run.sheet,
             })
         })
     }
@@ -405,7 +497,7 @@ pub(super) fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
         return;
     };
     let Some(w) = tree.wizard(&run.flow.wizard) else {
-        admin.end_wizard(app);
+        admin.end_wizard(app, false);
         return;
     };
     let f = &run.flow;
@@ -437,35 +529,7 @@ pub(super) fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
         .is_none_or(|d| d.current().is_none())
         && !app.keys_captured();
     if free {
-        // Enter is Next's (the default button, as in a dialog) unless a
-        // text edit takes it or a list is open; Space presses a focused
-        // button.
-        let enter = !egui::Popup::is_any_open(&ctx)
-            && ctx
-                .memory(|m| m.focused())
-                .is_none_or(|id| egui::text_edit::TextEditState::load(&ctx, id).is_none());
-        let (cancel, next, back) = ui.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::NONE, Key::Escape),
-                i.consume_key(Modifiers::ALT, Key::N)
-                    || (enter && i.consume_key(Modifiers::NONE, Key::Enter)),
-                i.consume_key(Modifiers::ALT, Key::B),
-            )
-        });
-        if cancel {
-            app.run(CMD_WIZARD_CANCEL, json!({}));
-        } else if next {
-            app.run(
-                if finishing {
-                    CMD_WIZARD_FINISH
-                } else {
-                    CMD_WIZARD_NEXT
-                },
-                json!({}),
-            );
-        } else if back && index > 0 {
-            app.run(CMD_WIZARD_BACK, json!({}));
-        }
+        keys(ui, app, index, finishing);
     }
     // The title, and where the flow stands.
     let count = shown.len() + usize::from(w.summary);
@@ -493,8 +557,8 @@ pub(super) fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
         ui.weak(&w.meta.description);
     }
     ui.separator();
-    let footer = ui.spacing().interact_size.y + t.space.m * 2.0;
-    let body = (ui.available_height() - footer).max(0.0);
+    let room = ui.spacing().interact_size.y + t.space.m * 2.0;
+    let body = (ui.available_height() - room).max(0.0);
     let width = ui.available_width();
     ui.allocate_ui_with_layout(
         egui::vec2(width, body),
@@ -551,7 +615,202 @@ pub(super) fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
     // right, the reason Next is greyed beside it. Toasts keep off it:
     // Finish sits in their default corner, and one over it takes its
     // click.
-    let footer = ui.horizontal(|ui| {
+    let row = footer(
+        ui,
+        app,
+        Footer {
+            w,
+            refused: run.refused.as_deref(),
+            optional: step.is_some_and(|s| s.optional),
+            index,
+            finishing,
+            can_finish,
+            blocking: blocking.as_deref(),
+        },
+    );
+    crate::toasts::keep_clear(&ctx, row.rect);
+}
+
+/// A wizard's keys: Enter (Next's, the default button, as in a dialog,
+/// unless a text edit takes it or a list is open) and `Alt+N` go next or
+/// finish, `Alt+B` back, Escape cancels. Whether Escape was pressed.
+fn keys(ui: &mut Ui, app: &AppHandle, index: usize, finishing: bool) -> bool {
+    let ctx = ui.ctx().clone();
+    let enter = !egui::Popup::is_any_open(&ctx)
+        && ctx
+            .memory(|m| m.focused())
+            .is_none_or(|id| egui::text_edit::TextEditState::load(&ctx, id).is_none());
+    let (cancel, next, back) = ui.input_mut(|i| {
+        (
+            i.consume_key(Modifiers::NONE, Key::Escape),
+            i.consume_key(Modifiers::ALT, Key::N)
+                || (enter && i.consume_key(Modifiers::NONE, Key::Enter)),
+            i.consume_key(Modifiers::ALT, Key::B),
+        )
+    });
+    if cancel {
+        app.run(CMD_WIZARD_CANCEL, json!({}));
+    } else if next {
+        app.run(
+            if finishing {
+                CMD_WIZARD_FINISH
+            } else {
+                CMD_WIZARD_NEXT
+            },
+            json!({}),
+        );
+    } else if back && index > 0 {
+        app.run(CMD_WIZARD_BACK, json!({}));
+    }
+    cancel
+}
+
+/// A sheet's size, in points (capped to its window).
+const SHEET_SIZE: [f32; 2] = [520.0, 340.0];
+
+/// Held by a sheet's body: when the body goes (its dialog answered,
+/// cancelled, or its window closed), the wizard it draws ends with it.
+struct SheetGuard {
+    admin: Arc<Admin>,
+    /// The sheet's dialog id (0 until it is known).
+    id: Arc<AtomicU64>,
+}
+
+impl Drop for SheetGuard {
+    fn drop(&mut self) {
+        let id = self.id.load(Ordering::Relaxed);
+        let mut run = lock(&self.admin.wizard);
+        if run.as_ref().is_some_and(|r| r.sheet == Some(id)) {
+            run.take();
+        }
+    }
+}
+
+/// A wizard run as a sheet ([`Admin::open_sheet_wizard`]), in its
+/// dialog: where the flow stands ("Step 2 of 3, Destination", announced
+/// as it changes), the step's form, then the footer. Escape is the
+/// wizard's Cancel (it asks first when anything was entered).
+fn sheet(ui: &mut Ui, app: &AppHandle, admin: &Admin, pass: &mut CustomPass) {
+    let ctx = ui.ctx().clone();
+    let tree = admin.tree(app);
+    admin.browsed(app);
+    let Some(run) = admin.running().filter(|r| r.sheet.is_some()) else {
+        return;
+    };
+    let Some(w) = tree.wizard(&run.flow.wizard) else {
+        admin.end_wizard(app, false);
+        return;
+    };
+    let f = &run.flow;
+    let base = app.when_context();
+    let ctx2 = ctx.clone();
+    let say = move |field: &Field, c: Check| check_text(&ctx2, field, c);
+    let hooks = admin.hooks();
+    let j = Judge {
+        base: base.clone(),
+        hooks: &hooks,
+        say: &say,
+    };
+    let shown = f.shown(w, &base);
+    let index = f.index(w, &base);
+    let step = w.step_of(&f.at);
+    let problems = step.map(|s| f.problems(s, &j)).unwrap_or_default();
+    let blocking = problems
+        .iter()
+        .find(|p| p.tone == Tone::Danger)
+        .map(|p| p.message.clone());
+    let can_finish = f.first_blocked(w, &j).is_none();
+    drop(hooks);
+    let last = !w.summary && index + 1 >= shown.len();
+    let finishing = f.on_summary() || last;
+    if !app.keys_captured() && keys(ui, app, index, finishing) {
+        // Escape is the wizard's: it may ask before cancelling.
+        pass.claim_escape();
+    }
+    let count = shown.len() + usize::from(w.summary);
+    let here = if f.on_summary() {
+        strings::tr(&ctx, &txt::ADMIN_WIZARD_SUMMARY)
+    } else {
+        step.map_or_else(String::new, |s| s.meta.title.clone())
+    };
+    let position = strings::tr_with(
+        &ctx,
+        &txt::ADMIN_WIZARD_STEP_OF,
+        &[
+            ("n", (index + 1).into()),
+            ("count", count.into()),
+            ("title", Arg::Str(&here)),
+        ],
+    );
+    // Said to assistive technology as the step changes.
+    let said = egui::Id::unique(("egui_pop.admin.sheet.step", &w.meta.id));
+    if ctx.data(|d| d.get_temp::<String>(said)).as_deref() != Some(position.as_str()) {
+        ctx.data_mut(|d| d.insert_temp(said, position.clone()));
+        a11y::announce(&ctx, position.clone(), a11y::Politeness::Polite);
+    }
+    ui.weak(&position);
+    if index == 0 && !w.meta.description.is_empty() {
+        ui.weak(&w.meta.description);
+    }
+    ui.separator();
+    let room = ui.spacing().interact_size.y + Tokens::of(&ctx).space.m * 2.0;
+    let body = (ui.available_height() - room).max(0.0);
+    egui::ScrollArea::vertical()
+        .id_salt(("egui_pop.admin.sheet", &w.meta.id, &f.at))
+        .auto_shrink([false, false])
+        .max_height(body)
+        .show(ui, |ui| match step {
+            Some(s) => step_page(ui, app, admin, w, f, s, &problems),
+            None => summary_page(ui, app, w, f, &base),
+        });
+    ui.separator();
+    footer(
+        ui,
+        app,
+        Footer {
+            w,
+            refused: run.refused.as_deref(),
+            optional: step.is_some_and(|s| s.optional),
+            index,
+            finishing,
+            can_finish,
+            blocking: blocking.as_deref(),
+        },
+    );
+    pass.describe(admin.wizard_state(app));
+}
+
+/// What a wizard's footer shows.
+struct Footer<'a> {
+    w: &'a Wizard,
+    /// Why the last gesture was refused.
+    refused: Option<&'a str>,
+    /// The step shown can be skipped.
+    optional: bool,
+    /// The step shown, from 0.
+    index: usize,
+    /// Its primary button finishes.
+    finishing: bool,
+    can_finish: bool,
+    /// The step's blocking problem, which greys Next.
+    blocking: Option<&'a str>,
+}
+
+/// A wizard's footer: Cancel on the left; Next or Finish, Skip, Back on
+/// the right, the reason Next is greyed beside it. Each button runs its
+/// command.
+fn footer(ui: &mut Ui, app: &AppHandle, f: Footer<'_>) -> egui::Response {
+    let ctx = ui.ctx().clone();
+    let Footer {
+        w,
+        refused,
+        optional,
+        index,
+        finishing,
+        can_finish,
+        blocking,
+    } = f;
+    ui.horizontal(|ui| {
         let r = ui.button(strings::tr(&ctx, &txt::ADMIN_WIZARD_CANCEL));
         if r.clicked() {
             app.run(CMD_WIZARD_CANCEL, json!({}));
@@ -575,11 +834,11 @@ pub(super) fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
             if r.clicked() {
                 app.run(go, json!({}));
             }
-            let reason = blocking.clone().or_else(|| run.refused.clone());
-            if !on && let Some(reason) = &reason {
+            let reason = blocking.or(refused);
+            if !on && let Some(reason) = reason {
                 r.on_disabled_hover_text(reason);
             }
-            if step.is_some_and(|s| s.optional) {
+            if optional {
                 let r = ui.button(strings::tr(&ctx, &txt::ADMIN_WIZARD_SKIP));
                 if r.clicked() {
                     app.run(CMD_WIZARD_SKIP, json!({}));
@@ -595,8 +854,8 @@ pub(super) fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) {
                 Note::error(reason).compact().show(ui);
             }
         });
-    });
-    crate::toasts::keep_clear(&ctx, footer.response.rect);
+    })
+    .response
 }
 
 /// A step in the stepper: its number and title, selected while shown,
@@ -1037,7 +1296,7 @@ pub(super) fn commands(ctx: &mut crate::Ctx<'_>) -> Result<(), crate::PluginErro
     ctx.command(
         CommandSpec::new(CMD_WIZARD_OPEN, "Open a wizard", "File")
             .hidden()
-            .args(json!({ "id": "", "step": "", "values": {}, "focus": false })),
+            .args(json!({ "id": "", "step": "", "values": {}, "focus": false, "sheet": false })),
         |call| {
             let id = call
                 .args
@@ -1050,7 +1309,11 @@ pub(super) fn commands(ctx: &mut crate::Ctx<'_>) -> Result<(), crate::PluginErro
                 .and_then(Json::as_str)
                 .filter(|s| !s.is_empty());
             let focus = call.args.get("focus").and_then(Json::as_bool) == Some(true);
-            admin(call)?.open_wizard_as(call.app, id, step, values_arg(call.args), focus)
+            let a = admin(call)?;
+            if call.args.get("sheet").and_then(Json::as_bool) == Some(true) {
+                return a.open_sheet_wizard(call.app, id, step, values_arg(call.args));
+            }
+            a.open_wizard_as(call.app, id, step, values_arg(call.args), focus)
         },
     )?;
     ctx.command(

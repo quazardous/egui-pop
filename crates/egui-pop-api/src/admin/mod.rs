@@ -332,7 +332,12 @@ impl Admin {
     /// The app's state closed: by [`Admin::close`], or by its window's
     /// close (`pop.admin.window`).
     fn close_state(&self) {
-        lock(&self.wizard).take();
+        // A wizard run as a sheet is not the app's: it stays.
+        let mut run = lock(&self.wizard);
+        if run.as_ref().is_some_and(|r| r.sheet.is_none()) {
+            run.take();
+        }
+        drop(run);
         let mut s = lock(&self.state);
         s.open = false;
         s.filter.clear();
