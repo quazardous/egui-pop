@@ -81,6 +81,11 @@ jobs:
       - name: No library constructs the bus
         if: ${{ !cancelled() }}
         run: cargo xtask bus --check
+      # Errors are raised as notices: the sites showing one by hand
+      # (toasts, red labels, message badges) only go down.
+      - name: Error sites only go down
+        if: ${{ !cancelled() }}
+        run: cargo xtask error-sites --check
       # The experimental tier is marked in the code, and stable or
       # supported items do not expose it (docs/stability.md).
       - name: Experimental API marked and contained
