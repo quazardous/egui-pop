@@ -377,7 +377,8 @@ compiled at install.
   restyling rows restyles them), adding a fill while `active`, muted text
   while `disabled` and the `muted` tone (trailing text, property names).
   `list-guide` is an indent guide, `outline`'s line along a part with no
-  width. Action buttons are `icon-button`s.
+  width; its `hover` state (`list-guide.hover.border-color`) lights the
+  guide of the hovered row's parent in a places panel's tree. Action buttons are `icon-button`s.
 - **Charts** (`plot`, `plot-cursor`): the plot area's background and
   frame (`fill`, `border-color`, `border-width`, `radius`, handler
   `box`), its axis text and crosshair in `text` (`hover` while the

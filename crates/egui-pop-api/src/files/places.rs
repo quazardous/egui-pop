@@ -40,7 +40,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use egui::Ui;
-use egui_pop_core::fold::{Fold, TreeRow};
+pub use egui_pop_core::fold::IndentGuides;
+use egui_pop_core::fold::{Fold, GuideRow, TreeRow};
 use egui_pop_core::icon::{Size, Tone as IconTone};
 use egui_pop_core::kit::{Kit, KitCx, Part, State, Tone};
 use egui_pop_core::lock;
@@ -218,6 +219,61 @@ pub struct PlaceItem {
     /// and icon in the muted text role, said to be unavailable. It stays
     /// choosable, its detail still in its tip.
     pub dimmed: bool,
+    /// Its name as a compacted chain (`a / b / c`, folders with one
+    /// child each drawn on one row): each segment its own click target,
+    /// underlined under the pointer ([`PlaceItem::segments`]). None: its
+    /// name, drawn whole.
+    pub segments: Vec<PlaceSegment>,
+}
+
+/// A segment of a [`PlaceItem`]'s compacted name ([`PlaceItem::segments`]):
+/// what it shows, the application's id for it, and what a screen reader
+/// says of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PlaceSegment {
+    /// The application's id for it (a folder's path): what a click on it
+    /// reports ([`PlacesOutput::segment`]).
+    pub id: String,
+    /// What it shows (`b`).
+    pub label: String,
+    /// Its accessible name: the chain up to it (`a / b`) when none.
+    pub name: Option<String>,
+}
+
+impl PlaceSegment {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            name: None,
+        }
+    }
+
+    /// Its accessible name in place of the chain up to it (a full path).
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+}
+
+/// The separator egui-pop draws between a [`PlaceItem`]'s segments.
+pub const SEGMENT_SEPARATOR: &str = " / ";
+
+/// A click on one segment of an item's compacted name
+/// ([`PlacesOutput::segment`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PlaceSegmentClick {
+    /// The item's section, by id.
+    pub section: String,
+    /// The item whose segment was clicked.
+    pub item: PlaceItem,
+    /// The segment's place in the chain, 0 for the first.
+    pub index: usize,
+    /// The segment's id ([`PlaceSegment::id`]).
+    pub id: String,
 }
 
 /// A state badge on a [`PlaceItem`]'s icon ([`PlaceItem::badge_icon`]).
@@ -294,6 +350,7 @@ impl PlaceItem {
             open_at_first: false,
             open: None,
             dimmed: false,
+            segments: Vec::new(),
         }
     }
 
@@ -426,6 +483,23 @@ impl PlaceItem {
     #[must_use]
     pub fn dimmed(mut self, dimmed: bool) -> Self {
         self.dimmed = dimmed;
+        self
+    }
+
+    /// Its name drawn as a compacted chain, `a / b / c` (egui-pop draws
+    /// the separator, [`SEGMENT_SEPARATOR`]): each segment underlined
+    /// under the pointer, its own click target and its own node for
+    /// assistive technology, named by the chain up to it (`a / b`) or
+    /// its [`PlaceSegment::name`]. A click on a segment is reported in
+    /// [`PlacesOutput::segment`], not as the item chosen: the
+    /// application decides what it does. The row keeps its selection,
+    /// hover highlight, keyboard (Enter chooses the item) and tip, and is
+    /// still said by [`PlaceItem::name`] (give it the whole chain).
+    ///
+    /// Need (data): a tree row of compacted folders (`a / b / c`) whose each folder is clickable.
+    #[must_use]
+    pub fn segments(mut self, segments: impl IntoIterator<Item = PlaceSegment>) -> Self {
+        self.segments.extend(segments);
         self
     }
 
@@ -718,6 +792,9 @@ pub struct PlacesOutput {
     /// The nested item ([`PlaceItem::children`]) the user opened or
     /// folded, by id, and whether it is open now.
     pub expanded: Option<(String, bool)>,
+    /// The segment of an item's compacted name the user clicked
+    /// ([`PlaceItem::segments`]).
+    pub segment: Option<PlaceSegmentClick>,
 }
 
 /// What draws an item's context menu ([`PlacesPanel::menu`]), or the
@@ -774,6 +851,10 @@ pub struct PlacesPanel<'a> {
     under_item: Option<PlaceMenu<'a>>,
     under_section: Option<SectionSlot<'a>>,
     on_row: Option<RowHook<'a>>,
+    indent_guides: IndentGuides,
+    guide_highlight: bool,
+    /// Each tree section's rows drawn this pass, for its guides.
+    guide_rows: Vec<Vec<GuideRow>>,
 }
 
 impl fmt::Debug for PlacesPanel<'_> {
@@ -783,6 +864,8 @@ impl fmt::Debug for PlacesPanel<'_> {
             .field("sections", &self.sections.len())
             .field("selected", &self.selected)
             .field("selected_set", &self.selected_set)
+            .field("indent_guides", &self.indent_guides)
+            .field("guide_highlight", &self.guide_highlight)
             .finish_non_exhaustive()
     }
 }
@@ -800,7 +883,32 @@ impl<'a> PlacesPanel<'a> {
             under_item: None,
             under_section: None,
             on_row: None,
+            indent_guides: IndentGuides::Never,
+            guide_highlight: false,
+            guide_rows: Vec::new(),
         }
+    }
+
+    /// When a tree section ([`PlaceItem::children`]) draws its indent
+    /// guides, a thin line down each nesting level in the kit's
+    /// `list-guide` (`list-guide.rest.border-color`, `border-width`):
+    /// never (the default), while the pointer is over the panel, or
+    /// always, as VS Code's `renderIndentGuides`.
+    ///
+    /// Need (data): a tree of places whose levels are easy to follow (folders nested deep).
+    #[must_use]
+    pub fn indent_guides(mut self, mode: IndentGuides) -> Self {
+        self.indent_guides = mode;
+        self
+    }
+
+    /// Whether the guide of the hovered row's parent (the run of its
+    /// siblings) is highlighted, in `list-guide`'s `hover` state
+    /// (`list-guide.hover.border-color`); no by default.
+    #[must_use]
+    pub fn indent_guide_highlight(mut self, on: bool) -> Self {
+        self.guide_highlight = on;
+        self
     }
 
     /// The item shown selected, by id: where the caller is.
@@ -870,7 +978,7 @@ impl<'a> PlacesPanel<'a> {
         let sections = self.sections;
         let name = self.name.clone();
         egui_pop_core::tab::roving(ui, &name, egui_pop_core::tab::Axis::Vertical, |ui| {
-            ui.vertical(|ui| {
+            let panel = ui.vertical(|ui| {
                 for (n, section) in sections.iter().filter(|s| s.shown()).enumerate() {
                     if n > 0 {
                         ui.add_space(t.space.s);
@@ -908,6 +1016,12 @@ impl<'a> PlacesPanel<'a> {
                     }
                 }
             });
+            if self.indent_guides != IndentGuides::Never {
+                for rows in std::mem::take(&mut self.guide_rows) {
+                    self.indent_guides
+                        .paint(ui, panel.response.rect, &rows, self.guide_highlight);
+                }
+            }
         });
         out
     }
@@ -922,6 +1036,9 @@ impl<'a> PlacesPanel<'a> {
         // A section with nested items is drawn as a tree, every row at its
         // depth; one without is drawn as it always was.
         let tree = section.items.iter().any(|i| !i.children.is_empty());
+        if tree {
+            self.guide_rows.push(Vec::new());
+        }
         for item in &section.items {
             self.item(ui, section, item, tree.then_some(0), out);
         }
@@ -949,9 +1066,11 @@ impl<'a> PlacesPanel<'a> {
         let ctx = ui.ctx().clone();
         let open_id = ui.make_persistent_id(("place.open", &section.id, &item.id));
         ui.push_id((&section.id, &item.id), |ui| {
+            let segment;
             let (r, toggled, open) = match depth {
                 None => {
-                    let (r, toggled) = item_row(ui, item, on);
+                    let (r, toggled, clicked) = item_row(ui, item, on);
+                    segment = clicked;
                     (r, toggled, false)
                 }
                 Some(depth) => {
@@ -968,7 +1087,14 @@ impl<'a> PlacesPanel<'a> {
                         .leaf(!branch)
                         .default_open(item.open.unwrap_or(item.open_at_first))
                         .show(ui, |ui| item_row(ui, item, on));
-                    let (r, toggled) = shown.row.inner.clone();
+                    let (r, toggled, clicked) = shown.row.inner.clone();
+                    segment = clicked;
+                    if let Some(rows) = self.guide_rows.last_mut() {
+                        rows.push(GuideRow {
+                            depth,
+                            rect: shown.row.response.rect,
+                        });
+                    }
                     let mut open = shown.open;
                     let mut expanded = shown.toggled;
                     shown.keep(&ctx);
@@ -1014,6 +1140,16 @@ impl<'a> PlacesPanel<'a> {
             if toggled {
                 out.toggled = Some((section.id.clone(), item.clone()));
             }
+            if let Some(index) = segment
+                && let Some(s) = item.segments.get(index)
+            {
+                out.segment = Some(PlaceSegmentClick {
+                    section: section.id.clone(),
+                    item: item.clone(),
+                    index,
+                    id: s.id.clone(),
+                });
+            }
             if let Some(menu) = self.menu.as_mut() {
                 egui_pop_core::pointer::claim::context_menu(&r, |ui| {
                     menu(ui, section, item);
@@ -1037,15 +1173,21 @@ impl<'a> PlacesPanel<'a> {
 /// An item of a panel: the picker's row ([`place_row`]) when it has no
 /// line and no toggle, as panels always drew it; else a row of one fixed
 /// height with its line under its name and its toggle at its end. Says
-/// whether its toggle was clicked.
-fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, bool) {
+/// whether its toggle was clicked, and which segment of its compacted
+/// name was ([`PlaceItem::segments`]).
+fn item_row(
+    ui: &mut Ui,
+    item: &PlaceItem,
+    selected: bool,
+) -> (egui::Response, bool, Option<usize>) {
     if item.line.is_none()
         && item.toggle.is_none()
         && !item.dimmed
         && item.badge_icon.is_none()
         && item.icon_tip.is_none()
+        && item.segments.is_empty()
     {
-        return (place_row(ui, item, selected), false);
+        return (place_row(ui, item, selected), false, None);
     }
     let ctx = ui.ctx().clone();
     let t = Tokens::of(&ctx);
@@ -1150,10 +1292,46 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
         (Some(_), Some(at)) => Some(at.shrink(at.width() * 0.2)),
         _ => None,
     };
+    let text_left = icon_at.map_or(rect.left() + pad.x, |at| at.right() + gap);
+    let text_right = toggle_rect.map_or(rect.right() - pad.x, |_| {
+        rect.right() - pad.x - toggle_side - gap
+    });
+    let text_top = rect.top() + pad.y;
+    let segments = segment_parts(ui, item, &body, egui::pos2(text_left, text_top), text_right);
+    let mut segment_clicked = None;
+    let mut segment_hovered = false;
+    let mut chain = String::new();
+    let segment_responses = segments
+        .iter()
+        .map(|part| {
+            let seg = &item.segments[part.index];
+            if part.index > 0 {
+                chain.push_str(SEGMENT_SEPARATOR);
+            }
+            chain.push_str(&seg.label);
+            let s = ui.interact(
+                part.rect,
+                r.id.with(("segment", part.index)),
+                egui::Sense::CLICK,
+            );
+            let name = seg.name.clone().unwrap_or_else(|| chain.clone());
+            s.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, enabled, &name));
+            if s.clicked() {
+                segment_clicked = Some(part.index);
+            }
+            segment_hovered |= s.hovered();
+            s
+        })
+        .collect::<Vec<_>>();
+    if segment_hovered && let Some(cursor) = ui.visuals().interact_cursor {
+        ctx.set_cursor_icon(cursor);
+    }
     if ui.is_rect_visible(rect) {
         // The chosen row is never `hover`: the choice stays under the
-        // pointer, as a selectable row's.
+        // pointer, as a selectable row's. The pointer on a segment is on
+        // the row too.
         let state = State::from_response(&r)
+            .with(State::HOVER, r.hovered() || segment_hovered)
             .with(State::SELECTED, selected)
             .with(State::DISABLED, !enabled);
         let state = if selected {
@@ -1183,10 +1361,8 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
                 .unwrap_or(component.style(state).text)
         };
         let painter = ui.painter_at(rect);
-        let mut left = rect.left() + pad.x;
-        let right = toggle_rect.map_or(rect.right() - pad.x, |_| {
-            rect.right() - pad.x - toggle_side - gap
-        });
+        let left = text_left;
+        let right = text_right;
         if let Some(at) = icon_at {
             let side = at.width();
             let drawn = item
@@ -1214,18 +1390,38 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
                     .unwrap_or(egui_pop_core::icon::PLACEHOLDER)
                     .paint(&painter, b, text);
             }
-            left = at.right() + gap;
         }
         let one_line = |s: &str, font: egui::FontId, colour: egui::Color32, max: f32| {
             let mut job = egui::text::LayoutJob::simple_singleline(s.to_owned(), font, colour);
             job.wrap = egui::text::TextWrapping::truncate_at_width(max.max(0.0));
             ui.fonts_mut(|f| f.layout_job(job))
         };
-        let top = rect.top() + pad.y;
-        let name = one_line(&item.name, body.clone(), text, right - left);
-        let name_h = name.size().y;
-        let name_w = name.size().x;
-        painter.galley(egui::pos2(left, top), name, text);
+        let top = text_top;
+        let (name_w, name_h) = if segments.is_empty() {
+            let name = one_line(&item.name, body.clone(), text, right - left);
+            let size = name.size();
+            painter.galley(egui::pos2(left, top), name, text);
+            (size.x, size.y)
+        } else {
+            // The chain, each segment underlined while the pointer is on
+            // it, the separators between them.
+            let clip = ui.painter_at(egui::Rect::from_x_y_ranges(left..=right, rect.y_range()));
+            let mut end = left;
+            let mut height = 0.0_f32;
+            for (part, s) in segments.iter().zip(&segment_responses) {
+                if let Some((at, sep)) = &part.separator {
+                    clip.galley(*at, sep.clone(), text);
+                }
+                clip.galley(part.rect.min, part.galley.clone(), text);
+                if s.hovered() {
+                    let y = part.rect.bottom() - 1.0;
+                    clip.hline(part.rect.x_range(), y, egui::Stroke::new(1.0, text));
+                }
+                end = part.rect.right();
+                height = height.max(part.rect.height());
+            }
+            (end - left, height)
+        };
         let badge_colour = |tone: Option<Tone>| match tone {
             _ if muted => text,
             Some(tone) => tone_color(&t, tone),
@@ -1304,7 +1500,60 @@ fn item_row(ui: &mut Ui, item: &PlaceItem, selected: bool) -> (egui::Response, b
         );
         toggled = b.clicked();
     }
-    (r, toggled)
+    (r, toggled, segment_clicked)
+}
+
+/// A segment of an item's compacted name laid out on its row: where it
+/// is, its text, and the separator drawn before it.
+struct SegmentPart {
+    index: usize,
+    rect: egui::Rect,
+    galley: Arc<egui::Galley>,
+    separator: Option<(egui::Pos2, Arc<egui::Galley>)>,
+}
+
+/// Lays out an item's segments from `at` on one line, up to `right`: the
+/// segments that start before it, the last one clipped there.
+fn segment_parts(
+    ui: &Ui,
+    item: &PlaceItem,
+    font: &egui::FontId,
+    at: egui::Pos2,
+    right: f32,
+) -> Vec<SegmentPart> {
+    let lay = |s: &str| {
+        let job = egui::text::LayoutJob::simple_singleline(
+            s.to_owned(),
+            font.clone(),
+            egui::Color32::PLACEHOLDER,
+        );
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    let mut x = at.x;
+    let mut out = Vec::new();
+    for (index, seg) in item.segments.iter().enumerate() {
+        let separator = (index > 0).then(|| {
+            let g = lay(SEGMENT_SEPARATOR);
+            let pos = egui::pos2(x, at.y);
+            x += g.size().x;
+            (pos, g)
+        });
+        if x >= right {
+            break;
+        }
+        let galley = lay(&seg.label);
+        let size = galley.size();
+        let rect = egui::Rect::from_min_size(egui::pos2(x, at.y), size);
+        let rect = rect.with_max_x(rect.right().min(right));
+        x += size.x;
+        out.push(SegmentPart {
+            index,
+            rect,
+            galley,
+            separator,
+        });
+    }
+    out
 }
 
 /// The folders `user-dirs.dirs` names (`XDG_PICTURES_DIR="$HOME/Pictures"`),

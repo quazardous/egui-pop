@@ -12,3 +12,8 @@ list-guide:
     border-width:
       $type: "dimension"
       $value: {value: 1, unit: "px"}
+  hover:
+    border-color:
+      $type: "color"
+      $value: "{text.muted}"
+      $description: "The guide of the hovered row's parent, when a tree highlights it (a places panel's `indent_guide_highlight`)."

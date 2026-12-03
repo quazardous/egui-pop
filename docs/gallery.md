@@ -332,7 +332,7 @@ Egui's built-ins in egui-pop's style, and restyled by a kit in a scope, values, 
   </tr>
 </table>
 
-The places panel, as an import window's sources column (and a focused, chosen item, its fill under the focus outline; a place showing a camera's photo in its icon's place):
+The places panel, as an import window's sources column (and a focused, chosen item, its fill under the focus outline; a place showing a camera's photo in its icon's place; a Library's tree with its indent guides under the pointer, and a compacted chain of folders underlining the one under the pointer):
 
 <table>
   <tr>
@@ -344,6 +344,8 @@ The places panel, as an import window's sources column (and a focused, chosen it
   <tr>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/places-focused-chosen-pop-light.png"><img src="../crates/egui-pop-gallery/tests/snapshots/places-focused-chosen-pop-light.png" width="200" alt="places-focused-chosen-pop-light"></a><br>places-focused-chosen-pop-light</td>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/places-camera-photo.png"><img src="../crates/egui-pop-gallery/tests/snapshots/places-camera-photo.png" width="200" alt="places-camera-photo"></a><br>places-camera-photo</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/places-tree-guides.png"><img src="../crates/egui-pop-gallery/tests/snapshots/places-tree-guides.png" width="200" alt="places-tree-guides"></a><br>places-tree-guides</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/places-tree-segment-hover.png"><img src="../crates/egui-pop-gallery/tests/snapshots/places-tree-segment-hover.png" width="200" alt="places-tree-segment-hover"></a><br>places-tree-segment-hover</td>
   </tr>
 </table>
 

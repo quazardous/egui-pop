@@ -9780,6 +9780,40 @@ fn the_places_page_shows_a_camera_by_its_photo() {
     results.add(h.try_shot_of("places-camera-photo", rect));
 }
 
+/// The Library's folders tree draws its indent guides while the pointer
+/// is over the panel, the hovered row's parent's guide lit, and its
+/// compacted chain underlines the folder under the pointer, clicked apart.
+#[test]
+fn the_places_page_shows_indent_guides_on_hover_and_a_segmented_row() {
+    use egui::accesskit::Role;
+    let mut h = harness(options("pop-dark", Density::Comfortable, "places"));
+    h.run();
+    let trip = h.get_by_label("Summer trip").rect();
+    let disk = h.get_by_label("Photos disk").rect();
+    let fuji = h
+        .get_all_by_label("raw / fuji")
+        .find(|n| n.accesskit_node().role() == Role::Link)
+        .expect("the segment fuji")
+        .rect();
+    let tree = disk.union(fuji).expand(6.0);
+    let tree = tree.with_min_x(tree.left() - 24.0);
+    let mut results = egui_kittest::SnapshotResults::new();
+    h.hover_at(trip.center());
+    h.run();
+    results.add(h.try_shot_of("places-tree-guides", tree));
+    h.hover_at(fuji.center());
+    h.run();
+    results.add(h.try_shot_of("places-tree-segment-hover", tree));
+    h.drag_at(fuji.center());
+    h.run();
+    h.drop_at(fuji.center());
+    h.run();
+    assert!(
+        h.query_by_label("Last: scoped folders to disk/raw/fuji")
+            .is_some()
+    );
+}
+
 /// The debug page's notice, placed by the application on the kit's
 /// popover surface (`ui.popover`): its own area, outside the overlay
 /// stack, so Escape and a click outside leave it alone.

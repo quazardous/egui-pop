@@ -403,8 +403,20 @@ which swaps the first two (`SetFolder`).
   choosable. `PlacesPanel::on_row` hands the application each row's
   `Response` (a drop target or a drag source through `bus::drag`, a menu of
   its own), and `PlacesPanel::selected_set` selects one item in each of
-  several sections (a folder, an album and a keyword together). The
-  gallery's places page shows a Library's sources beside the import column.
+  several sections (a folder, an album and a keyword together). A tree
+  draws VS Code's indent guides when asked (`PlacesPanel::indent_guides`:
+  `IndentGuides::Never` by default, `OnHover` while the pointer is over
+  the panel, `Always`), in the kit's `list-guide`, the hovered row's
+  parent's guide lit with `PlacesPanel::indent_guide_highlight`
+  (`list-guide.hover.border-color`). An item's name can be a compacted
+  chain, `a / b / c` (`PlaceItem::segments` of `PlaceSegment`s, the
+  separator drawn by the panel): each segment is underlined under the
+  pointer, its own click target and its own node named by the chain up to
+  it (or its `PlaceSegment::name`, a full path), and a click on it comes
+  back in `PlacesOutput::segment` (its index and id) instead of
+  `chosen`: the application decides. The row keeps its selection, hover,
+  keyboard and tip. The gallery's places page shows a Library's sources
+  beside the import column.
 - **Kept** in the host's store with the settings: `settings/files.recent`,
   `settings/files.bookmarks`, and the names given in
   `settings/files.bookmark_names`.
