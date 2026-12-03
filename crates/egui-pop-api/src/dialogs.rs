@@ -774,6 +774,11 @@ pub struct Custom {
     /// dialog's offer when it opens (a refusal opens nothing), and
     /// recorded as a mount while it is open.
     pub needs: Option<Mountable>,
+    /// The dialog draws its footer (the primary button and Cancel) and
+    /// accepts on Enter; `false` ([`Custom::own_footer`]): the body draws
+    /// its own buttons (a wizard's Back, Next and Finish) and answers
+    /// through [`CustomPass::accept`] and [`CustomPass::cancel`].
+    pub footer: bool,
 }
 
 impl Custom {
@@ -793,6 +798,7 @@ impl Custom {
             share: Self::SHARE,
             claims: Vec::new(),
             needs: None,
+            footer: true,
         }
     }
 
@@ -808,6 +814,7 @@ impl Custom {
             share: Self::SHARE,
             claims: Vec::new(),
             needs: None,
+            footer: true,
         }
     }
 
@@ -850,6 +857,15 @@ impl Custom {
         let claims = needs.claims.clone();
         self.needs = Some(needs);
         self.claims(&claims)
+    }
+
+    /// The body draws its own buttons: no footer, and Enter is the
+    /// body's (it claims it). It answers through [`CustomPass::accept`]
+    /// and [`CustomPass::cancel`]; Escape still cancels unless the body
+    /// claims it too.
+    pub fn own_footer(mut self) -> Self {
+        self.footer = false;
+        self.claims(&[ClaimKey::Enter])
     }
 
     /// Whether the body claims a key.
@@ -1370,6 +1386,19 @@ impl Dialogs {
         let id = s.queue[at].id;
         s.given.push((id, answer, origin));
         Ok(())
+    }
+
+    /// Answers a dialog by its id, shown or waiting (applied on the next
+    /// frame, through the [`STEP_ANSWER`] step, as `origin`): a body that
+    /// lives elsewhere (a wizard run as a sheet) ended. Returns whether it
+    /// was open.
+    pub(crate) fn give(&self, id: u64, answer: Answer, origin: Origin) -> bool {
+        let mut s = lock(&self.0);
+        if !s.queue.iter().any(|o| o.id == id) {
+            return false;
+        }
+        s.given.push((id, answer, origin));
+        true
     }
 
     /// Cancels a dialog by its id, shown or waiting (applied on the next
@@ -2262,7 +2291,9 @@ fn custom_body(
     // A body claiming Enter keeps the focus: a focused button would take
     // Enter from it.
     let focus_button = first && !c.claims_key(ClaimKey::Enter);
-    if c.command.is_none() && c.verb.is_empty() {
+    if !c.footer {
+        // The body's own buttons answered, or will.
+    } else if c.command.is_none() && c.verb.is_empty() {
         let t = Tokens::of(ui.ctx());
         ui.add_space(t.space.m);
         let close = ui.button(strings::tr(ui.ctx(), &CLOSE));
@@ -2290,7 +2321,9 @@ fn custom_body(
     // Enter accepts, unless the body claims it (Ctrl+Enter does then) or
     // a text input owns the keyboard (a text field, or an open typed
     // entry, which commits on Enter); no key accepts a danger.
-    let by_key = if c.claims_key(ClaimKey::Enter) {
+    let by_key = if !c.footer {
+        false
+    } else if c.claims_key(ClaimKey::Enter) {
         ctrl_enter
     } else {
         ctrl_enter || (enter && !egui_pop_core::focus::text_input_owns_keyboard(ui.ctx()))

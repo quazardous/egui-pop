@@ -168,8 +168,9 @@ fn page(ui: &mut Ui, app: &AppHandle, admin: &Admin) -> bool {
     let _history = values::enter_history(&egui_pop_model::history::SETTINGS);
     let mut close = false;
     egui_pop_core::focus::scope(ui, SURFACE, &[], |ui| {
-        // A wizard running fills the page.
-        if admin.running().is_some() {
+        // A wizard running fills the page (a sheet is drawn in its own
+        // dialog).
+        if admin.running().is_some_and(|r| r.sheet.is_none()) {
             super::wizard::page(ui, app, admin);
             return;
         }

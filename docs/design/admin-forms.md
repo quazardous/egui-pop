@@ -116,6 +116,21 @@ its job's progress and results, the draft kept per library and "Continue
 where you left", the `page` rendering, `done_when`, the `wizard-step`
 kit component, steps in the search.
 
+A short wizard can run as a **sheet** instead
+(`Admin::open_sheet_wizard`, `admin.wizard.open {"sheet": true}`): a
+window-modal custom dialog over the window it was opened from, which
+blocks that window alone while the other windows keep working. The
+Settings app does not open. The sheet shows where the flow stands ("Step
+2 of 3, Size", announced to assistive technology as it changes), the
+step's form, and the same footer; Enter and `Alt+N` go next or finish,
+`Alt+B` back, Escape is the wizard's Cancel (a question in front of the
+sheet once something was entered). Finishing runs the wizard's command,
+its answer to what opened it, and closes the sheet; the sheet's window
+closing ends the wizard with nothing run. One wizard runs at a time: a
+sheet is refused while another runs, and closing the Settings app leaves
+a sheet running. A custom dialog drawing its own buttons is
+`Custom::own_footer`.
+
 Slice 9 exports and imports settings (`egui_pop_model::admin::transfer`,
 `egui_pop_api::admin::transfer`). General › Advanced holds "Export
 settings…" and "Import settings…", two wizards of the kit. The file is a

@@ -14,6 +14,7 @@ mod about;
 mod admin;
 mod admin_focus;
 mod admin_quick;
+mod admin_sheet;
 mod admin_transfer;
 mod admin_window;
 mod admin_wizard;
