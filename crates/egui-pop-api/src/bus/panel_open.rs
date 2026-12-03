@@ -210,6 +210,15 @@ pub(super) fn install(kernel: &dyn Bus) {
                 Some(g) => Some(PanelId::new(g).map_err(|e| e.to_string())?),
                 None => None,
             };
+            // A panel an activity wizard hosts keeps its fixed place:
+            // its wizard comes to the front instead.
+            if let Some(window) = app.wizard_holding(&panel) {
+                app.raise_window(&window);
+                return Err(format!(
+                    "`{panel}` is held by the activity wizard in window `{window}`"
+                )
+                .into());
+            }
             // An instance named opens as the panel it is.
             let panel = match ask.instance.as_deref() {
                 None | Some("new") => panel,
@@ -227,10 +236,17 @@ pub(super) fn install(kernel: &dyn Bus) {
                 (_, place, group) => Change::Open(panel.clone(), place, group),
             };
             // The window it is asked from, and the application's choice.
+            // An activity wizard's window has no areas to dock in: a panel
+            // asked from it opens as if asked from the main window.
             let origin = ask
                 .origin
                 .clone()
                 .unwrap_or_else(|| crate::workbench::window_areas::current_window(&app));
+            let origin = if app.is_wizard_window(&origin) {
+                crate::windows::WindowId::MAIN.to_string()
+            } else {
+                origin
+            };
             let home = super::emit_with::<PanelHome>(
                 &app,
                 PanelHomeAsk {
@@ -239,6 +255,7 @@ pub(super) fn install(kernel: &dyn Bus) {
                 },
                 None,
             );
+            let home = home.filter(|h| !app.is_wizard_window(h));
             let from = crate::workbench::window_areas::OpenFrom {
                 origin: Some(origin),
                 home,

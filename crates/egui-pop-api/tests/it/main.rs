@@ -11,6 +11,7 @@
 mod support;
 
 mod about;
+mod activity_wizard;
 mod admin;
 mod admin_focus;
 mod admin_quick;

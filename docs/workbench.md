@@ -546,6 +546,24 @@ Never in a window closed, nor in the main window while another window's
 content holds it. An area named (`place: "bottom"`) opens in the window
 asked from too.
 
+### Activity wizards: panels in fixed regions
+
+An activity wizard (`activity_wizard`, `AppHandle::open_activity_wizard`)
+is a non-modal window of its own walking one task (an import) through
+declared steps. Each step places registered panels in fixed regions
+(start side, centre, end side, bottom). A region is no dock: its panel
+has no tab to drag and the region refuses a tab dropped on it. While the
+wizard is open its panels are **held**: `pop.panel.open` of one is
+refused and raises the wizard's window (`AppHandle::wizard_holding`), and
+a panel asked from the wizard's window opens by rule A as if asked from
+the main window, so nothing docks in the wizard. A bar on top names the
+steps; the footer holds Cancel, Back, and Next or Finish. Next and Finish
+wait for `ActivityHooks::ready`; Finish (`ActivityHooks::finish`) is the
+one moment the application commits; Cancel, Escape and the window's
+close commit nothing. An application drawing the window itself calls
+`ActivityWizard::show` inside it. The small, window-modal kind of wizard
+is the admin forms' sheet (`Admin::open_sheet_wizard`).
+
 `pop.panel.describe` (`bus::PanelDescribe`, `AppHandle::describe_panel`)
 describes a declared panel on the bus: its title, whether it is a
 palette, and its kind (`bus::PanelDescription`), for agents and tests

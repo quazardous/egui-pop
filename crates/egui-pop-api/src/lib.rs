@@ -126,6 +126,7 @@
 //! ```
 
 pub mod about;
+pub mod activity_wizard;
 pub mod admin;
 pub mod app;
 pub mod arrangements;

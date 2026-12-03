@@ -40,7 +40,7 @@ use pages::story::PagePlugin;
 pub const TITLE: &str = "egui-pop gallery";
 
 /// The pages, as named on the command line.
-pub const PAGES: [&str; 77] = [
+pub const PAGES: [&str; 78] = [
     "overview",
     "tokens",
     "builtins",
@@ -69,6 +69,7 @@ pub const PAGES: [&str; 77] = [
     "file-browser",
     "places",
     "toasts",
+    "activity-wizard",
     "tips",
     "about",
     "progress",
@@ -365,6 +366,7 @@ pub fn builder(options: &Options) -> AppBuilder {
             playground: Some(pages::places::playground),
         })
         .plugin(pages::toasts::ToastsPage)
+        .plugin(pages::activity_wizard::ActivityWizardPage)
         .plugin(egui_pop::api::theme_editor::ThemeEditorPlugin)
         .plugin(pages::theme_editor::ThemeEditorPage)
         .plugin(pages::fonts::FontsPage)
