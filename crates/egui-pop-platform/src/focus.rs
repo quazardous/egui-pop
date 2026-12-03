@@ -6,7 +6,8 @@
 //! (docs/stability.md).</div>
 //!
 //! egui-pop follows the system's focus mode (`egui_pop_core::focus_mode`);
-//! by default it asks `gsettings`, `kreadconfig` or `reg` at start. This
+//! by default it asks `gsettings` or `kreadconfig` at start (and reads
+//! nothing on Windows, where a helper program would flash a console). This
 //! reads the same answers in-process:
 //!
 //! | | Read from | Followed while running |
@@ -114,13 +115,7 @@ pub fn read_with(env: Option<&str>, desktop: &str, sources: &Sources<'_>) -> Sys
     }
     let found = |mode: Option<FocusMode>, from| mode.map(|mode| SystemFocus { mode, from });
     if cfg!(windows) {
-        let mode = (sources.registry)().map(|b| {
-            if b & 1 == 1 {
-                FocusMode::Hover
-            } else {
-                FocusMode::Click
-            }
-        });
+        let mode = (sources.registry)().map(focus_mode::windows_mask);
         return found(mode, Some("Windows")).unwrap_or_default();
     }
     if cfg!(target_os = "macos") {
