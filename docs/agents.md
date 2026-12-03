@@ -246,8 +246,8 @@ that write are the user's (the devtools panel, a debug page):
 `store.undo`, `i18n.set_locale`, `i18n.clear_missing`,
 `contexts.request`, `contexts.hold`, `contexts.release`,
 `dialogs.answer`, `files.answer`, the `jobs` actions (`cancel`, `pause`,
-`resume`, `retry`, `dismiss`, `clear`), `toasts.dismiss` and
-`viewport.set_view`. Most have a command an agent runs instead
+`resume`, `retry`, `dismiss`, `clear`), `toasts.dismiss`,
+`viewport.set_view` and the gallery's `gallery.tree.hold_loads`. Most have a command an agent runs instead
 (`value.set`, `value.undo`, `job.cancel`, `context.hold`...).
 
 An agent's call to an action not offered to it is refused before

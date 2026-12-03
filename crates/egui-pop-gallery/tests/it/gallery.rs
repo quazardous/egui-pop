@@ -4783,10 +4783,23 @@ fn last_step(h: &Harness<'_, Gallery>, step: &str) -> Option<egui_pop::api::step
 fn the_tree_page_loads_lazily_follows_changes_and_vetoes_a_drop() {
     let mut h = harness(options("pop-dark", Density::Comfortable, "tree"));
     run_until(&mut h, |h| h.query_by_label("Photos").is_some());
-    // Lazy: a branch's files come from a thread once it is opened.
+    // Lazy: a branch's files come from a thread once it is opened. The
+    // answers are held back while the test looks for the loading row: on a
+    // loaded machine the frames alone can outlast the source's delay.
+    let hold = |h: &mut Harness<'_, Gallery>, hold: bool| {
+        let f = h.state().app.handle().debug_call_as(
+            "gallery.tree",
+            "hold_loads",
+            &serde_json::json!({ "hold": hold }),
+            egui_pop::model::commands::Origin::User,
+        );
+        assert!(f.ok, "{f:?}");
+    };
+    hold(&mut h, true);
     egui_pop_test::double_click(&mut h, "Photos");
     h.run();
     assert!(h.query_by_label("Loading…").is_some());
+    hold(&mut h, false);
     run_until(&mut h, |h| h.query_by_label("cover.jpg").is_some());
     assert!(
         h.query_by_label("IMG_2023_0001.raw").is_none(),

@@ -9,13 +9,14 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use egui::Ui;
 use egui_pop::api::steps::Before;
 use egui_pop::api::stories::Story;
 use egui_pop::api::{AppHandle, Ctx, Plugin, PluginError};
+use egui_pop::core::debug::FnCollector;
 use egui_pop::core::icon::{Icon, Tone};
 use egui_pop::core::widgets;
 use egui_pop::model::commands::CommandSpec;
@@ -106,6 +107,36 @@ fn drive() -> Drive {
 pub struct Demo {
     pub drive: Drive,
     pub delay: Duration,
+    /// Holds the answers back while set (the `gallery.tree` collector's
+    /// `hold_loads`): a test sees a branch loading, whatever the machine's
+    /// speed, instead of racing the delay.
+    pub hold: Arc<Hold>,
+}
+
+/// A latch the loading threads wait on before they answer.
+#[derive(Debug, Default)]
+pub struct Hold {
+    held: Mutex<bool>,
+    released: Condvar,
+}
+
+impl Hold {
+    /// Holds the answers back, or lets them (and those waiting) through.
+    pub fn set(&self, held: bool) {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = held;
+        self.released.notify_all();
+    }
+
+    /// Blocks while the answers are held back.
+    fn wait(&self) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        while *held {
+            held = self
+                .released
+                .wait(held)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
 }
 
 impl TreeSource<String> for Demo {
@@ -142,8 +173,10 @@ impl TreeSource<String> for Demo {
             answer();
         } else {
             let delay = self.delay;
+            let hold = self.hold.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(delay);
+                hold.wait();
                 answer();
             });
         }
@@ -236,6 +269,7 @@ impl Default for PageState {
             source: Demo {
                 drive: drive(),
                 delay: Duration::from_millis(300),
+                hold: Arc::default(),
             },
             log: Vec::new(),
             marks: Rc::default(),
@@ -270,6 +304,21 @@ impl Plugin for TreePage {
             }
         });
         let page = Rc::new(RefCell::new(PageState::default()));
+        let hold = page.borrow().source.hold.clone();
+        ctx.collector(
+            FnCollector::new("gallery.tree", "The tree page's demo source.").action(
+                "hold_loads",
+                "Holds the source's answers back (`{\"hold\": true}`), or lets them through (`false`).",
+                true,
+                move |_, args| {
+                    let held = args["hold"]
+                        .as_bool()
+                        .ok_or_else(|| "`hold` is true or false".to_string())?;
+                    hold.set(held);
+                    Ok(serde_json::json!({ "hold": held }))
+                },
+            ),
+        )?;
         let marks = page.borrow().marks.clone();
         let row_command = |id: CommandId, title: &str, description: &str, order: i32| {
             CommandSpec::new(id, title, "Tree")
