@@ -908,6 +908,41 @@ pub struct Layout {
     /// them reads as one with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<PanelInstance>,
+    /// The areas of the application windows other than the main one, each
+    /// window's own workbench ([`WindowAreas`]); `areas` are the main
+    /// window's. A layout saved before them reads as one with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<WindowAreas>,
+}
+
+/// An application window's own areas: its centre, start and end sides and
+/// bottom, each with its tabs and splits, as the main window has them
+/// ([`Layout::windows`]).
+///
+/// ```
+/// use egui_pop_model::ids::PanelId;
+/// use egui_pop_model::layout::Layout;
+/// use egui_pop_model::panels::Area;
+///
+/// let notices = PanelId::from_static("app.notices");
+/// let mut layout = Layout::default();
+/// layout.place_in_window(&notices, "library", Area::Bottom);
+/// assert_eq!(layout.window_place(&notices), Some(("library", Area::Bottom)));
+/// assert!(layout.shows(&notices));
+/// assert_eq!(layout.area_of(&notices), None);
+/// ```
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowAreas {
+    /// The window's id, as the application opened it.
+    pub window: String,
+    pub areas: Vec<(Area, Node)>,
+}
+
+impl WindowAreas {
+    /// Every panel in the window's areas.
+    pub fn panels(&self) -> impl Iterator<Item = &PanelId> {
+        self.areas.iter().flat_map(|(_, n)| n.panels())
+    }
 }
 
 /// An instance of a panel declared with several ([`Layout::instances`]).
@@ -998,6 +1033,29 @@ pub enum DormantPlace {
     Floating { pos: [f32; 2] },
     /// Closed by the user.
     Hidden,
+    /// Docked in an area of an application window other than the main
+    /// one ([`Layout::windows`]): at `index` in the tabs it shared with
+    /// `beside`.
+    #[serde(rename = "in_window")]
+    InWindow {
+        window: String,
+        area: Area,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        beside: Vec<PanelId>,
+        #[serde(default)]
+        index: usize,
+    },
+}
+
+impl DormantPlace {
+    /// The application window the place is in: `None` for the main
+    /// window's (its areas, its detached panels and its floating ones).
+    pub fn window(&self) -> Option<&str> {
+        match self {
+            DormantPlace::InWindow { window, .. } => Some(window),
+            _ => None,
+        }
+    }
 }
 
 /// Keeps a gone panel's place, once, with its note.
@@ -1020,11 +1078,23 @@ fn keep_place(
 }
 
 /// The `layout` document. Version 2 named the areas by start and end
-/// (`start_side`) instead of primary and secondary.
+/// (`start_side`) instead of primary and secondary; version 3 gave each
+/// application window areas of its own (`windows`), none in an older one.
 pub fn schema() -> Schema {
-    Schema::new("layout", 2)
+    Schema::new("layout", 3)
         .migration(0, same)
         .migration(1, rename_areas)
+        .migration(2, no_window_areas)
+}
+
+/// A layout from before each window had its areas: every panel in the
+/// main window's, as it was.
+fn no_window_areas(mut json: Json) -> Result<Json, String> {
+    if let Some(doc) = json.as_object_mut() {
+        doc.entry("windows")
+            .or_insert_with(|| Json::Array(Vec::new()));
+    }
+    Ok(json)
 }
 
 fn rename_areas(mut json: Json) -> Result<Json, String> {
@@ -1083,6 +1153,7 @@ impl Layout {
             docked_groups: Vec::new(),
             closed: BTreeMap::new(),
             instances: Vec::new(),
+            windows: Vec::new(),
         }
     }
 
@@ -1109,7 +1180,67 @@ impl Layout {
         let mut v: Vec<&PanelId> = self.areas.iter().flat_map(|(_, n)| n.panels()).collect();
         v.extend(self.auxiliary.iter().flat_map(|a| a.panels()));
         v.extend(self.floating.iter().flat_map(|g| g.panels()));
+        v.extend(self.windows.iter().flat_map(WindowAreas::panels));
         v
+    }
+
+    /// An application window's areas, if it has any.
+    pub fn window_areas(&self, window: &str) -> Option<&WindowAreas> {
+        self.windows.iter().find(|w| w.window == window)
+    }
+
+    /// The application window (other than the main one) a panel is docked
+    /// in, and its area there.
+    pub fn window_place(&self, panel: &PanelId) -> Option<(&str, Area)> {
+        self.windows.iter().find_map(|w| {
+            w.areas
+                .iter()
+                .find(|(_, n)| n.panels().contains(&panel))
+                .map(|(a, _)| (w.window.as_str(), *a))
+        })
+    }
+
+    /// Docks a panel in an area of an application window other than the
+    /// main one (taken out of where it was, opened if closed), as the
+    /// shown tab of the area's first tabs.
+    pub fn place_in_window(&mut self, panel: &PanelId, window: &str, area: Area) {
+        self.remove(panel);
+        self.hidden.retain(|h| h != panel);
+        let at = match self.windows.iter().position(|w| w.window == window) {
+            Some(at) => at,
+            None => {
+                self.windows.push(WindowAreas {
+                    window: window.to_string(),
+                    areas: Vec::new(),
+                });
+                self.windows.len() - 1
+            }
+        };
+        let areas = &mut self.windows[at].areas;
+        match areas.iter_mut().find(|(a, _)| *a == area) {
+            Some((_, node)) => {
+                node.push(panel.clone());
+                node.activate(panel);
+            }
+            None => {
+                areas.push((area, Node::tab(panel.clone())));
+                areas.sort_by_key(|(a, _)| *a);
+            }
+        }
+    }
+
+    /// Sets an application window's areas as drawn (its tabs reordered,
+    /// split, moved between its areas); empty areas are dropped, and the
+    /// window with them when it has none left.
+    pub fn set_window_areas(&mut self, window: &str, areas: Vec<(Area, Node)>) {
+        self.windows.retain(|w| w.window != window);
+        if !areas.is_empty() {
+            self.windows.push(WindowAreas {
+                window: window.to_string(),
+                areas,
+            });
+            self.windows.sort_by(|a, b| a.window.cmp(&b.window));
+        }
     }
 
     /// The window a detached panel is in, if it is detached (alone or
@@ -1479,6 +1610,14 @@ impl Layout {
             g.take(panel);
         }
         self.floating.retain(|g| !g.members.is_empty());
+        for w in &mut self.windows {
+            let areas = std::mem::take(&mut w.areas);
+            w.areas = areas
+                .into_iter()
+                .filter_map(|(a, n)| n.retain(&|p: &PanelId| p != panel).map(|n| (a, n)))
+                .collect();
+        }
+        self.windows.retain(|w| !w.areas.is_empty());
         self.placed().len() != before
     }
 
@@ -1525,12 +1664,49 @@ impl Layout {
         })
     }
 
+    /// Where a panel docked in an application window other than the main
+    /// one is (a [`DormantPlace::InWindow`]); `None` when it is not there.
+    pub fn in_window_place(&self, panel: &PanelId) -> Option<DormantPlace> {
+        self.windows.iter().find_map(|w| {
+            w.areas.iter().find_map(|(area, n)| {
+                n.tabs_of(panel)
+                    .map(|(beside, index)| DormantPlace::InWindow {
+                        window: w.window.clone(),
+                        area: *area,
+                        beside,
+                        index,
+                    })
+            })
+        })
+    }
+
     /// Docks a panel at a place [`Layout::docked_place`] gave (taken out of
     /// where it is, opened if closed), shown: at its index in the tabs
     /// holding one of the panels it was beside, else in its area's first
     /// tabs. A place that is not [`DormantPlace::Docked`] changes nothing;
     /// whether it was docked.
     pub fn dock_at(&mut self, panel: &PanelId, place: &DormantPlace) -> bool {
+        if let DormantPlace::InWindow {
+            window,
+            area,
+            beside,
+            index,
+        } = place
+        {
+            self.remove(panel);
+            self.hidden.retain(|h| h != panel);
+            let beside_one = self
+                .windows
+                .iter_mut()
+                .filter(|w| w.window == *window)
+                .flat_map(|w| w.areas.iter_mut())
+                .any(|(a, n)| *a == *area && n.insert_beside(panel, beside, *index));
+            if !beside_one {
+                self.place_in_window(panel, window, *area);
+            }
+            self.activate(panel);
+            return true;
+        }
         let DormantPlace::Docked {
             area,
             beside,
@@ -1612,6 +1788,9 @@ impl Layout {
     /// ```
     pub fn place_of(&self, panel: &PanelId) -> Option<DormantPlace> {
         if let Some(place) = self.docked_place(panel) {
+            return Some(place);
+        }
+        if let Some(place) = self.in_window_place(panel) {
             return Some(place);
         }
         if let Some(a) = self.window_of(panel) {
@@ -1738,6 +1917,11 @@ impl Layout {
     pub fn activate(&mut self, panel: &PanelId) -> bool {
         self.areas.iter_mut().any(|(_, n)| n.activate(panel))
             || self.auxiliary.iter_mut().any(|a| a.show(panel))
+            || self
+                .windows
+                .iter_mut()
+                .flat_map(|w| w.areas.iter_mut())
+                .any(|(_, n)| n.activate(panel))
     }
 
     /// The shown panels of an area, in order (the shown tab of each
@@ -1911,6 +2095,53 @@ impl Layout {
                 areas.push((area, n));
             }
         }
+        // Each application window's areas, as the main window's: panels
+        // no longer declared leave them (their place kept), panels their
+        // rules keep out of an area go to their default one.
+        let mut windows = Vec::new();
+        for w in self.windows {
+            let mut kept_areas = Vec::new();
+            for (area, node) in w.areas {
+                for p in node.panels() {
+                    match panels.get(p.as_str()) {
+                        None => {
+                            let (beside, index) = node.tabs_of(p).unwrap_or_default();
+                            keep_dormant(
+                                &mut dormant,
+                                &mut notes,
+                                p,
+                                DormantPlace::InWindow {
+                                    window: w.window.clone(),
+                                    area,
+                                    beside,
+                                    index,
+                                },
+                            );
+                        }
+                        Some(spec) if !spec.allows(area) => {
+                            notes.push(format!(
+                                "`{p}` cannot be in {} of window `{}`: moved to its default area",
+                                area.name(),
+                                w.window
+                            ));
+                            redock.push(p.clone());
+                        }
+                        Some(_) => {}
+                    }
+                }
+                let allowed =
+                    |id: &PanelId| panels.get(id.as_str()).is_some_and(|s| s.allows(area));
+                if let Some(n) = node.retain(&allowed) {
+                    kept_areas.push((area, n));
+                }
+            }
+            if !kept_areas.is_empty() {
+                windows.push(WindowAreas {
+                    window: w.window,
+                    areas: kept_areas,
+                });
+            }
+        }
         for h in self.hidden.iter().filter(|h| !known(h)) {
             keep_dormant(&mut dormant, &mut notes, h, DormantPlace::Hidden);
         }
@@ -1951,6 +2182,7 @@ impl Layout {
                 .into_iter()
                 .filter(|i| known(&i.id) || !known(&i.id.kind()))
                 .collect(),
+            windows,
         };
         let placed: Vec<PanelId> = layout.placed().into_iter().cloned().collect();
         for p in panels.all() {
@@ -1965,6 +2197,24 @@ impl Layout {
                     DormantPlace::Hidden => {
                         notes.push(came_back());
                         layout.hidden.push(p.id.clone());
+                        continue;
+                    }
+                    DormantPlace::InWindow {
+                        window,
+                        area: was,
+                        beside,
+                        index,
+                    } if p.allows(was) => {
+                        notes.push(came_back());
+                        layout.dock_at(
+                            &p.id,
+                            &DormantPlace::InWindow {
+                                window,
+                                area: was,
+                                beside,
+                                index,
+                            },
+                        );
                         continue;
                     }
                     DormantPlace::Floating { pos } if p.floatable => {

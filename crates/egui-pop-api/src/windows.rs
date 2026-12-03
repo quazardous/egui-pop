@@ -791,6 +791,26 @@ impl AppHandle {
         egui_pop_core::overlay::set_separate_windows(&self.egui(), open);
     }
 
+    /// The ids of the application windows shown now, the main window's
+    /// (`main`) first while it shows the shell: where a panel may open.
+    pub(crate) fn shown_window_ids(&self) -> Vec<String> {
+        let w = self.windows_ref();
+        let mut ids = Vec::new();
+        if w.root.id == w.root.home {
+            ids.push(WindowId::MAIN.to_string());
+        } else {
+            // Another window's content holds the main window.
+            ids.push(w.root.id.as_str().to_string());
+        }
+        ids.extend(
+            w.entries
+                .iter()
+                .filter(|e| !e.closed)
+                .map(|e| e.id.as_str().to_string()),
+        );
+        ids
+    }
+
     /// The application window the user worked in last (a detached
     /// panel's window counts as the main window's).
     pub fn active_app_window(&self) -> WindowId {
@@ -1141,7 +1161,11 @@ impl AppHandle {
                 // gets the frame an application window has.
                 let title = wui.title.clone();
                 let drawn_id = wui.id.clone();
-                framed(ui, self, &title, bars, |ui| content(ui, &mut wui));
+                framed(ui, self, &title, bars, |ui| {
+                    crate::workbench::window_areas::show(self, ui, &drawn_id, |ui| {
+                        content(ui, &mut wui);
+                    });
+                });
                 let mut w = self.windows_mut();
                 // A request asked while it drew (the main window closed,
                 // another window moved in) may have changed what the main
@@ -1453,12 +1477,12 @@ fn window_pass(viewport: ViewportId, ui: &mut Ui, class: ViewportClass) {
         framed(ui, &app, &title, bars, |ui| {
             // What the content paints, under the title bar.
             let mark = crate::paint_guard::mark(ui);
-            content(ui, &mut wui);
+            crate::workbench::window_areas::show(&app, ui, &id, |ui| content(ui, &mut wui));
             painted = crate::paint_guard::painted_since(ui.ctx(), &mark);
         });
     } else {
         // Embedded in the main window: egui's window frame is its frame.
-        content(ui, &mut wui);
+        crate::workbench::window_areas::show(&app, ui, &id, |ui| content(ui, &mut wui));
     }
     if own_window {
         app.show_zone(ui, &crate::zones::WINDOW_OVERLAYS);

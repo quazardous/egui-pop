@@ -178,6 +178,7 @@ use crate::window::WindowState;
 mod drag_session;
 pub mod instances;
 pub mod panel_menu;
+pub mod window_areas;
 mod window_host;
 use crate::bus::drag::{self, End};
 use drag_session::Dragged;
@@ -1696,6 +1697,15 @@ pub(crate) struct Workbench {
     /// (`stack.dock.drop`) and tells its changes to
     /// (`stack.layout.changed`).
     bus: Option<Arc<dyn bus_contract::Bus>>,
+    /// Where the change being applied was asked from: its window, and the
+    /// window the application sends the panel to (`pop.panel.home`).
+    pub(crate) open_from: Option<window_areas::OpenFrom>,
+    /// The application windows shown as of the change being applied, by
+    /// id (`main` while the main window shows the shell): a panel never
+    /// opens in another.
+    pub(crate) open_windows: Vec<String>,
+    /// Each application window's areas as drawn, by window id.
+    pub(crate) window_spaces: BTreeMap<String, window_areas::WindowSpace>,
 }
 
 impl Default for Workbench {
@@ -1747,6 +1757,9 @@ impl Default for Workbench {
             unsaid: None,
             said: None,
             bus: None,
+            open_from: None,
+            open_windows: Vec::new(),
+            window_spaces: BTreeMap::new(),
         }
     }
 }
@@ -2032,7 +2045,44 @@ impl Workbench {
     fn reopen(&mut self, spec: &PanelSpec) {
         let last = self.layout.closed.remove(&spec.id);
         let had_place = last.is_some() && self.layout.hidden.contains(&spec.id);
-        if had_place && last.is_some_and(|place| self.restore(spec, &place)) {
+        // Rule A: its last place while that window is shown, else the
+        // window it was asked from, in its own area; never a window closed
+        // or hidden. The application may send it elsewhere first
+        // (`pop.panel.home`).
+        let from = self.open_from.clone().unwrap_or_default();
+        let main = crate::windows::WindowId::MAIN;
+        let open = self.open_windows.clone();
+        let shown = |w: &str| open.is_empty() || open.iter().any(|o| o == w);
+        let last_window = last
+            .as_ref()
+            .map(|p| p.window().unwrap_or(main).to_string());
+        if let Some(home) = from.home.as_deref().filter(|h| shown(h)) {
+            if had_place
+                && last_window.as_deref() == Some(home)
+                && last.as_ref().is_some_and(|place| self.restore(spec, place))
+            {
+                return;
+            }
+            if self.place_in(spec, home, spec.area) {
+                return;
+            }
+        }
+        if had_place
+            && last_window.as_deref().is_some_and(shown)
+            && last.as_ref().is_some_and(|place| self.restore(spec, place))
+        {
+            return;
+        }
+        // The window it was asked from; none named or not shown, the main
+        // window when it shows, else the first window shown.
+        let target = from
+            .origin
+            .clone()
+            .filter(|o| shown(o))
+            .or_else(|| shown(main).then(|| main.to_string()))
+            .or_else(|| open.first().cloned())
+            .unwrap_or_else(|| main.to_string());
+        if target != main && self.place_in(spec, &target, spec.area) {
             return;
         }
         // Its place gone, the current group; a panel that never had one
@@ -2051,6 +2101,26 @@ impl Workbench {
         } else {
             self.layout.place(&spec.id, spec.area);
         }
+    }
+
+    /// Docks a panel in an area of a window (`main`: the main window's
+    /// areas), its own area when its rules keep it out of that one;
+    /// `false` when they keep it out of both.
+    fn place_in(&mut self, spec: &PanelSpec, window: &str, area: Area) -> bool {
+        let host = |a: Area| crate::mounts::panel_host(Place::Area(a));
+        let area = if spec.refuses(&host(area)).is_none() {
+            area
+        } else if spec.refuses(&host(spec.area)).is_none() {
+            spec.area
+        } else {
+            return false;
+        };
+        if window == crate::windows::WindowId::MAIN {
+            self.layout.place(&spec.id, area);
+        } else {
+            self.layout.place_in_window(&spec.id, window, area);
+        }
+        true
     }
 
     /// Puts a closed panel at the place it had; `false` when that place is
@@ -2098,6 +2168,12 @@ impl Workbench {
                         *rect,
                     ));
                 true
+            }
+            DormantPlace::InWindow { area, .. } => {
+                if spec.refuses(&host(Place::Area(*area))).is_some() {
+                    return false;
+                }
+                self.layout.dock_at(&spec.id, place)
             }
             DormantPlace::Hidden => false,
         }
@@ -2169,6 +2245,23 @@ impl Workbench {
                     if let Some(g) = self.layout.floating_mut(p) {
                         g.show(p);
                     }
+                } else if let Some((window, area)) = self
+                    .layout
+                    .window_place(&group)
+                    .map(|(w, a)| (w.to_string(), a))
+                {
+                    // In an application window's area: its tabs there.
+                    if let Some(why) = spec.refuses(&host(Place::Area(area))) {
+                        return Err(why);
+                    }
+                    let beside = [group.clone()];
+                    let place = egui_pop_model::layout::DormantPlace::InWindow {
+                        window,
+                        area,
+                        beside: beside.to_vec(),
+                        index: usize::MAX,
+                    };
+                    self.layout.dock_at(p, &place);
                 } else {
                     return Err(format!("`{group}` is not open"));
                 }
@@ -2177,6 +2270,20 @@ impl Workbench {
         };
         if let Some(why) = spec.refuses(&host(Place::Area(area))) {
             return Err(why);
+        }
+        // Asked from an application window shown: that window's area.
+        let main = crate::windows::WindowId::MAIN;
+        let window = (self.open_from.as_ref())
+            .and_then(|f| f.origin.clone())
+            .filter(|o| o != main && self.open_windows.iter().any(|w| w == o));
+        if let Some(window) = window {
+            if self.layout.window_place(p) != Some((window.as_str(), area)) {
+                self.layout.place_in_window(p, &window, area);
+            }
+            self.layout.activate(p);
+            return Ok(
+                json!({ "panel": p, "shown": true, "area": area_name(area), "window": window }),
+            );
         }
         if self.layout.area_of(p) != Some(area) {
             if self.layout.window_of(p).is_some() {

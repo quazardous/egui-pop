@@ -115,6 +115,12 @@ pub struct PanelOpenAsk {
     pub instance: Option<String>,
     /// Who asks: a plugin's id, a menu's, an agent's.
     pub owner: String,
+    /// The application window it is asked from, by id (`main` for the
+    /// main window): where it opens when its last place is in no window
+    /// shown (rule A). Menus, commands and keys fill it in with the
+    /// window they run in when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 impl PanelOpenAsk {
@@ -125,7 +131,14 @@ impl PanelOpenAsk {
             group: None,
             instance: None,
             owner: owner.into(),
+            origin: None,
         }
+    }
+
+    /// The window it is asked from, by id.
+    pub fn origin(mut self, window: impl Into<String>) -> Self {
+        self.origin = Some(window.into());
+        self
     }
 
     /// Which instance opens: `"new"`, or an instance's id.
@@ -152,9 +165,34 @@ impl Point for PanelOpen {
     type Value = Vec<String>;
 }
 
+/// Where a panel opening goes, asked of the application
+/// ([`PanelHome`]): the panel and the window it is asked from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PanelHomeAsk {
+    /// The panel's id.
+    pub panel: String,
+    /// The window the opening is asked from, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+}
+
+/// The window a panel opening goes to (`pop.panel.home`), the
+/// application's choice over rule A: the value is a window's id (`main`
+/// for the main window), `None` while no listener picks one. A window
+/// that is not shown is passed over. egui-pop has no listener of its own.
+#[derive(Debug)]
+pub struct PanelHome;
+impl Point for PanelHome {
+    const KIND: PointKind = PointKind::Alter;
+    const ID: PointId = PointId::new("pop.panel.home");
+    type Input = PanelHomeAsk;
+    type Value = Option<String>;
+}
+
 /// The panel opening points, in the order [`super::order_dump`] prints
 /// them.
-pub const PANEL_OPEN_POINTS: [&str; 1] = [PanelOpen::ID.as_str()];
+pub const PANEL_OPEN_POINTS: [&str; 2] = [PanelOpen::ID.as_str(), PanelHome::ID.as_str()];
 
 /// The workbench's listener of `pop.panel.open`: opens the panel through
 /// the `workbench.show` step.
@@ -188,7 +226,24 @@ pub(super) fn install(kernel: &dyn Bus) {
                 (_, OpenPlace::Last, _) => Change::Show(panel.clone()),
                 (_, place, group) => Change::Open(panel.clone(), place, group),
             };
-            match app.change_workbench(change) {
+            // The window it is asked from, and the application's choice.
+            let origin = ask
+                .origin
+                .clone()
+                .unwrap_or_else(|| crate::workbench::window_areas::current_window(&app));
+            let home = super::emit_with::<PanelHome>(
+                &app,
+                PanelHomeAsk {
+                    panel: panel.to_string(),
+                    origin: Some(origin.clone()),
+                },
+                None,
+            );
+            let from = crate::workbench::window_areas::OpenFrom {
+                origin: Some(origin),
+                home,
+            };
+            match app.change_workbench_from(change, Some(from)) {
                 Some(Outcome::Done(Ok(out))) => {
                     let opened = out
                         .get("instance")

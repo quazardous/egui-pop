@@ -414,7 +414,7 @@ fn documents_are_written_atomically_with_a_backup_and_migrated_on_load() {
         .unwrap()
         .unwrap();
     assert_eq!(read.from_version, 1);
-    assert_eq!(read.notes, ["migrated 1 -> 2"]);
+    assert_eq!(read.notes, ["migrated 1 -> 2", "migrated 2 -> 3"]);
     // Saved twice: the first save becomes the backup.
     persist
         .save("layout", &layout::schema(), &read.value)

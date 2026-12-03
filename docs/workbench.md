@@ -520,6 +520,32 @@ panel of it, docked, floating or detached), else in the focused panel's.
 The workbench answers through the `workbench.show` step, so a plugin may
 veto it.
 
+### Each window's own workbench
+
+Every application window (`AppHandle::open_window`) can hold panels in
+areas of its own: a centre, start and end sides and a bottom, with tabs
+and splits, around its content (`Layout::windows`, saved with the
+layout; `workbench::window_areas`). A window with no panel in its areas
+draws its content alone. Each area is a dock of the window's own space:
+its tabs reorder, split and move between the window's areas by drag and
+drop, and each tab's menu is the panel menu.
+
+`pop.panel.open` carries `origin`, the window it is asked from; menus,
+commands and keys fill it in with the window they run in. A closed panel
+opens by **rule A**:
+
+1. where the application sends it: `pop.panel.home` (`bus::PanelHome`)
+   answers a window's id (its home window, say); a window not shown is
+   passed over;
+2. back to its last place, while that window is shown;
+3. in the window it was asked from, in its declared area;
+4. that window gone, in the main window while it shows the shell, else
+   in the first window shown.
+
+Never in a window closed, nor in the main window while another window's
+content holds it. An area named (`place: "bottom"`) opens in the window
+asked from too.
+
 `pop.panel.describe` (`bus::PanelDescribe`, `AppHandle::describe_panel`)
 describes a declared panel on the bus: its title, whether it is a
 palette, and its kind (`bus::PanelDescription`), for agents and tests
