@@ -268,6 +268,11 @@ pub struct Descriptor {
     /// (docs/stability.md).</div>
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<crate::admin::ValueScope>,
+    /// Not a value but a read-only line, its words the label
+    /// ([`Descriptor::note`]): a dialog's form shows it under the fields
+    /// before it and answers no value for it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub note: bool,
 }
 
 /// Decimals enough to show one step.
@@ -300,6 +305,17 @@ impl Descriptor {
             writers: Writers::Owner,
             sensitive: false,
             scopes: Vec::new(),
+            note: false,
+        }
+    }
+
+    /// A read-only line of a form, what the command will also do ("Also
+    /// updates 2 templates"): the forms' counterpart of the admin forms'
+    /// `note` field kind.
+    pub fn note(text: &str) -> Self {
+        Self {
+            note: true,
+            ..Self::base(Type::Text, text, Value::Text(String::new()))
         }
     }
 

@@ -263,6 +263,10 @@ fn greeting_wizard() -> Wizard {
                         .range(8.0, 48.0)
                         .default_value(serde_json::json!(18)),
                 )
+                .field(
+                    Field::note(WIZARD, "weight_note", "The size applies to the preview only.")
+                        .icon("info"),
+                )
                 .callout(Callout::new(
                     "bold",
                     Tone::Info,

@@ -608,8 +608,10 @@ plugin.
 | `list` | values | an editable list of entries (add, remove, reorder): globs, folders | `Floats`, `Ints`, a list of texts (new) |
 | `colour` | a colour | a swatch and a picker popover | new |
 | `keys` | a key chord | the chord, captured by pressing it; conflicts said | the shortcuts editor's capture, as a field |
+| `note` | text, read-only | a line of text, its icon before it when its meta has one; left out of the wizard's summary, never required | new (`Field::note`): its draft value, so the host can set it once the form is open (a count); empty, its title |
 
-Ten kinds. A date, a secret and a slider over a curve are not in the
+Eleven kinds: ten take input, the `note` only says something (what the
+form will also do). A date, a secret and a slider over a curve are not in the
 list until something needs them.
 
 ### 4.2 Layout and display bricks

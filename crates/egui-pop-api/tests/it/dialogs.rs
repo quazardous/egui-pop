@@ -1129,3 +1129,31 @@ fn a_path_field_titles_its_chooser_and_names_its_filter() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A note in a form: its words shown, nothing to type in, and no value
+/// answered for it.
+#[test]
+fn a_form_note_is_shown_and_answers_no_value() {
+    let (mut h, runs, d) = harness();
+    d.open(
+        Form::new("Rename", "Rename", GO)
+            .field("to", Descriptor::text("keyword", "Animals"))
+            .field("also", Descriptor::note("Also updates templates: 2")),
+    );
+    h.run();
+    h.get_by_label("Also updates templates: 2");
+    assert!(
+        h.query_by_role_and_label(
+            egui::accesskit::Role::TextInput,
+            "Also updates templates: 2"
+        )
+        .is_none()
+    );
+    assert_eq!(d.describe()["values"], json!({ "to": "Animals" }));
+    h.query_all_by_label("Rename").last().unwrap().click();
+    h.run();
+    h.run();
+    let (args, _) = runs.borrow()[0].clone();
+    assert_eq!(args["to"], "Animals");
+    assert!(args.get("also").is_none(), "{args}");
+}

@@ -1009,6 +1009,10 @@ fn draft_row(
     let id = egui::Id::unique(("egui_pop.admin.wizard.field", &w.meta.id, &f.meta.id));
     let kind = f.kind.unwrap_or(FieldKind::Text);
     let mut out = None;
+    if kind == FieldKind::Note {
+        note_row(ui, f, value);
+        return None;
+    }
     if kind == FieldKind::Multi {
         out = multi_row(ui, f, value);
         if !f.help.is_empty() {
@@ -1100,6 +1104,29 @@ fn draft_row(
         ui.weak(&f.help);
     }
     out
+}
+
+/// A note's row: its icon when it has one, then its words (its draft
+/// value, else its title), read-only; screen readers read it as a label.
+pub(super) fn note_row(ui: &mut Ui, f: &Field, value: &Json) {
+    let text = f.note_text(value);
+    ui.horizontal_wrapped(|ui| {
+        if let Some(icon) = &f.meta.icon {
+            use egui_pop_core::icon::{IconWidget, Size, Source, registry};
+            let surface = format!("admin note {}", f.meta.id);
+            registry::record(ui.ctx(), &surface, &text, icon);
+            ui.add(
+                IconWidget::new(Source::named(icon, &surface))
+                    .size(Size::Inline)
+                    .label(&text),
+            );
+        }
+        let r = ui.label(&text);
+        a11y::name(&r, Role::Label, &text);
+    });
+    if !f.help.is_empty() {
+        ui.weak(&f.help);
+    }
 }
 
 /// A multi's row: its title, then a tick box per choice. Its value is the
