@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use bus_contract::ListenOpts;
 use egui::ViewportId;
-use egui_pop_api::bus::{OpenPlace, PanelHome, PanelOpenAsk};
+use egui_pop_api::bus::{OpenPlace, PanelHome, PanelHomeArea, PanelOpenAsk};
 use egui_pop_api::windows::{WindowId, WindowSpec};
 use egui_pop_api::workbench::Change;
 use egui_pop_api::{App, Ctx, Plugin, PluginError};
@@ -246,4 +246,199 @@ fn a_layout_from_before_window_areas_loads_by_migration() {
     let layout = Layout::from_json(v2).unwrap();
     assert!(layout.windows.is_empty());
     assert_eq!(layout.area_of(&NOTICES), Some(Area::Bottom));
+}
+
+#[test]
+fn the_application_may_answer_the_area_with_the_window() {
+    let mut m = multi();
+    open_window(&mut m, "b");
+    open_window(&mut m, "home");
+    m.app()
+        .bus()
+        .listen::<PanelHome>("demo.home", ListenOpts::new(), |_, value| {
+            *value = Some("home".to_string());
+            Ok(())
+        })
+        .unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    m.app()
+        .bus()
+        .listen::<PanelHomeArea>("demo.home_area", ListenOpts::new(), move |ask, value| {
+            seen.lock()
+                .unwrap()
+                .push((ask.panel.clone(), ask.window.clone()));
+            if ask.panel == NOTICES.as_str() {
+                *value = Some(Area::Center);
+            }
+            Ok(())
+        })
+        .unwrap();
+    // The area answered, in the window answered.
+    m.app().open_panel(ask(&NOTICES).origin("b")).unwrap();
+    assert_eq!(place(&m, &NOTICES), at("home", Area::Center));
+    assert_eq!(
+        asked.lock().unwrap().as_slice(),
+        [(NOTICES.to_string(), "home".to_string())]
+    );
+    // No area answered: its declared one.
+    m.app().open_panel(ask(&OUTLINE).origin("b")).unwrap();
+    assert_eq!(place(&m, &OUTLINE), at("home", Area::EndSide));
+}
+
+#[test]
+fn an_area_answered_alone_applies_in_the_main_window() {
+    let m = multi();
+    m.app()
+        .bus()
+        .listen::<PanelHomeArea>("demo.home_area", ListenOpts::new(), |_, value| {
+            *value = Some(Area::StartSide);
+            Ok(())
+        })
+        .unwrap();
+    m.app().open_panel(ask(&NOTICES).origin("main")).unwrap();
+    assert_eq!(place(&m, &NOTICES), at("main", Area::StartSide));
+}
+
+/// Window B with the outline on its end side and the notices at its
+/// bottom, both drawn.
+fn b_with_panels(m: &mut MultiWindow) -> ViewportId {
+    let vb = open_window(m, "b");
+    m.app().open_panel(ask(&OUTLINE).origin("b")).unwrap();
+    m.app().open_panel(ask(&NOTICES).origin("b")).unwrap();
+    m.window_pass(vb);
+    m.window_pass(vb);
+    vb
+}
+
+#[test]
+fn a_window_area_folds_to_its_strip_and_unfolds() {
+    let mut m = multi();
+    let vb = b_with_panels(&mut m);
+    assert!(m.names(vb).iter().any(|n| n == "outline body"));
+    assert!(
+        m.app()
+            .fold_window_area("b", Area::EndSide, true)
+            .unwrap()
+            .ok()
+    );
+    assert!(m.app().layout().window_folded("b", Area::EndSide));
+    m.window_pass(vb);
+    m.window_pass(vb);
+    let names = m.names(vb);
+    assert!(!names.iter().any(|n| n == "outline body"), "{names:?}");
+    // Its strip: the grip, the outline's icon; the content still drawn.
+    assert!(names.iter().any(|n| n == "Outline"), "{names:?}");
+    assert!(names.iter().any(|n| n == "b content"), "{names:?}");
+    let grip = names
+        .iter()
+        .find(|n| n.starts_with("Unfold"))
+        .cloned()
+        .expect("the strip's grip");
+    // Saved with the layout.
+    let saved = m.app().layout();
+    let reloaded = multi_with(saved);
+    assert!(reloaded.app().layout().window_folded("b", Area::EndSide));
+    // The grip clicked: unfolded.
+    let (rect, _) = m.node(vb, &grip).unwrap();
+    m.click(vb, rect.center());
+    m.window_pass(vb);
+    m.window_pass(vb);
+    assert!(!m.app().layout().window_folded("b", Area::EndSide));
+    assert!(m.names(vb).iter().any(|n| n == "outline body"));
+    // The centre never folds.
+    assert!(
+        !m.app()
+            .fold_window_area("b", Area::Center, true)
+            .unwrap()
+            .ok()
+    );
+}
+
+#[test]
+fn a_folded_window_sides_panel_opens_as_a_flyout() {
+    let mut m = multi();
+    let vb = b_with_panels(&mut m);
+    m.app().fold_window_area("b", Area::EndSide, true);
+    m.window_pass(vb);
+    // Refused while its area is open, as in the main window.
+    assert!(!m.app().open_flyout(&NOTICES, true).unwrap().ok());
+    // A click on its strip icon: the outline over the content.
+    let (icon, _) = m.node(vb, "Outline").expect("the outline's strip icon");
+    m.click(vb, icon.center());
+    m.window_pass(vb);
+    m.window_pass(vb);
+    assert_eq!(m.app().flyout().map(|(p, _)| p), Some(OUTLINE));
+    let names = m.names(vb);
+    assert!(names.iter().any(|n| n == "outline body"), "{names:?}");
+    // The area stays folded; Escape closes the flyout.
+    assert!(m.app().layout().window_folded("b", Area::EndSide));
+    m.press(vb, egui::Key::Escape, egui::Modifiers::NONE);
+    m.window_pass(vb);
+    m.window_pass(vb);
+    assert_eq!(m.app().flyout(), None);
+    assert!(!m.names(vb).iter().any(|n| n == "outline body"));
+}
+
+#[test]
+fn zen_mode_on_a_window_areas_panel_draws_it_alone_in_that_window() {
+    let mut m = multi();
+    let vb = b_with_panels(&mut m);
+    assert!(m.app().set_zen_panel(&OUTLINE).unwrap().ok());
+    m.window_pass(vb);
+    m.window_pass(vb);
+    let names = m.names(vb);
+    assert!(names.iter().any(|n| n == "outline body"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "b content"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "notices body"), "{names:?}");
+    // The main window is left as it is.
+    m.root_pass();
+    let main = m.names(ViewportId::ROOT);
+    assert!(!main.iter().any(|n| n == "outline body"), "{main:?}");
+    // Off: the window's areas again.
+    m.app().set_zen(false);
+    m.window_pass(vb);
+    m.window_pass(vb);
+    let names = m.names(vb);
+    assert!(names.iter().any(|n| n == "b content"), "{names:?}");
+    assert!(names.iter().any(|n| n == "notices body"), "{names:?}");
+}
+
+/// Presses F6 in a window: its pass dispatches it, the command runs
+/// before the main window's next pass, the window draws where it went.
+fn f6(m: &mut MultiWindow, v: ViewportId, modifiers: egui::Modifiers) {
+    m.press(v, egui::Key::F6, modifiers);
+    m.window_pass(v);
+    m.root_pass();
+    m.window_pass(v);
+    m.window_pass(v);
+}
+
+#[test]
+fn f6_cycles_through_a_windows_areas() {
+    // The keys bound, as an application has them.
+    let mut m = MultiWindow::new(|ctx| {
+        App::builder()
+            .plugins(egui_pop_api::DefaultPlugins)
+            .plugin(Demo)
+            .build(ctx)
+            .unwrap()
+    });
+    m.root_pass();
+    let vb = b_with_panels(&mut m);
+    m.focus(vb);
+    m.window_pass(vb);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        f6(&mut m, vb, egui::Modifiers::NONE);
+        seen.push(m.app().focused_panel());
+    }
+    // The end side, then the bottom (by rank), then around again.
+    assert_eq!(
+        seen,
+        [Some(OUTLINE), Some(NOTICES), Some(OUTLINE)],
+        "F6's stops"
+    );
+    f6(&mut m, vb, egui::Modifiers::SHIFT);
+    assert_eq!(m.app().focused_panel(), Some(NOTICES));
 }

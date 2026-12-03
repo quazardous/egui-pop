@@ -14,6 +14,8 @@ mod input_widths;
 mod overlays_bus;
 // The detached windows' drop frames, a picture of each window.
 mod window_drop;
+// A second window with a workbench of its own, a picture of that window.
+mod window_workbench;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};

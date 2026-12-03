@@ -546,6 +546,34 @@ Never in a window closed, nor in the main window while another window's
 content holds it. An area named (`place: "bottom"`) opens in the window
 asked from too.
 
+The area is the panel's declared one, unless the application answers
+`pop.panel.home_area` (`bus::PanelHomeArea`), asked after
+`pop.panel.home` with the window the panel opens in: an area answered
+replaces the declared one (in the main window too), where the declared
+one would be used. A panel back to its last place stays there, an area
+named by the ask wins, and an area the panel's rules refuse is passed
+over. An application answering only `pop.panel.home` keeps the declared
+areas.
+
+A window's areas have the main window's chrome:
+
+- **Folding.** `AppHandle::fold_window_area` (the `workbench.fold` step
+  with `window`) folds a side area to a strip: a grip that unfolds it,
+  then an icon per panel; the bottom folds out of sight. Folds are saved
+  with the window's areas (`WindowAreas::folded`); the centre never
+  folds.
+- **Flyouts.** A click on a strip icon opens the panel alone over the
+  window's content, next to its strip (`workbench.flyout`, as in the main
+  window); Escape or a press away closes it, its band's pin unfolds the
+  area.
+- **Zen mode.** Zen mode on one of the window's panels
+  (`AppHandle::set_zen_panel`) draws it alone in that window; the main
+  window is left as it is.
+- **F6.** Each area is a region (`region.window.<area>`), and the
+  window's content one more (`region.window.content`): F6 and Shift+F6
+  pressed in the window go through them in rank order (sides, bottom,
+  centre), a panel of text alone holding the focus itself.
+
 `pop.panel.describe` (`bus::PanelDescribe`, `AppHandle::describe_panel`)
 describes a declared panel on the bus: its title, whether it is a
 palette, and its kind (`bus::PanelDescription`), for agents and tests

@@ -1060,6 +1060,10 @@ pub enum Change {
     Focus(PanelId),
     /// An area folded to its strip (`true`) or unfolded.
     Fold(Area, bool),
+    /// An application window's area folded to its strip (`true`) or
+    /// unfolded: the window's id, then as [`Change::Fold`]
+    /// (`workbench.fold` with `window`).
+    FoldWindow(String, Area, bool),
     /// A side area lies beside the centre or over it.
     Place(Area, Placement),
     /// A panel moved to a window of its own.
@@ -1238,6 +1242,10 @@ impl Change {
             Change::Hide(p) => (STEP_HIDE, json!({ "panel": p })),
             Change::Focus(p) => (STEP_FOCUS, json!({ "panel": p })),
             Change::Fold(a, f) => (STEP_FOLD, json!({ "area": area_name(*a), "folded": f })),
+            Change::FoldWindow(w, a, f) => (
+                STEP_FOLD,
+                json!({ "window": w, "area": area_name(*a), "folded": f }),
+            ),
             Change::Place(a, p) => (
                 STEP_PLACE,
                 json!({ "area": area_name(*a), "placement": p.as_str() }),
@@ -1349,6 +1357,10 @@ impl Change {
                 .ok_or("`area` is missing")?;
             let area = area_from(name).ok_or_else(|| format!("no area `{name}`"))?;
             let folded = args.get("folded").and_then(Json::as_bool).unwrap_or(true);
+            let window = args.get("window").and_then(Json::as_str);
+            if let Some(window) = window.filter(|w| *w != crate::windows::WindowId::MAIN) {
+                return Ok(Change::FoldWindow(window.to_string(), area, folded));
+            }
             return Ok(Change::Fold(area, folded));
         }
         if *step == STEP_PLACE {
@@ -2056,6 +2068,9 @@ impl Workbench {
         let last_window = last
             .as_ref()
             .map(|p| p.window().unwrap_or(main).to_string());
+        // The area the application chose (`pop.panel.home_area`), else
+        // its declared one.
+        let area = from.area.unwrap_or(spec.area);
         if let Some(home) = from.home.as_deref().filter(|h| shown(h)) {
             if had_place
                 && last_window.as_deref() == Some(home)
@@ -2063,7 +2078,7 @@ impl Workbench {
             {
                 return;
             }
-            if self.place_in(spec, home, spec.area) {
+            if self.place_in(spec, home, area) {
                 return;
             }
         }
@@ -2082,7 +2097,11 @@ impl Workbench {
             .or_else(|| shown(main).then(|| main.to_string()))
             .or_else(|| open.first().cloned())
             .unwrap_or_else(|| main.to_string());
-        if target != main && self.place_in(spec, &target, spec.area) {
+        if target != main && self.place_in(spec, &target, area) {
+            return;
+        }
+        // An area the application chose, in the main window.
+        if from.area.is_some() && !spec.palette && self.place_in(spec, main, area) {
             return;
         }
         // Its place gone, the current group; a panel that never had one
@@ -2500,10 +2519,21 @@ impl Workbench {
     /// The window drawing a panel zen mode shows: `main`, or
     /// `panel:<window>` for a detached window (as the bus names it).
     fn zen_window(&self, panel: &PanelId) -> String {
+        if let Some((window, _)) = self.layout.window_place(panel) {
+            return window.to_owned();
+        }
         match self.layout.window_of(panel) {
             Some(aux) => format!("panel:{}", aux.panel),
             None => "main".to_owned(),
         }
+    }
+
+    /// The panel zen mode draws alone in the application window `window`
+    /// (by its id), if any: one of its areas' panels, open.
+    pub(crate) fn zen_in_app_window(&self, window: &str) -> Option<PanelId> {
+        let panel = self.zen_panel.as_ref().filter(|_| self.zen)?;
+        let (w, _) = self.layout.window_place(panel)?;
+        (w == window).then(|| panel.clone())
     }
 
     /// Whether zen mode changes what the main window draws: on, for the
@@ -2511,10 +2541,9 @@ impl Workbench {
     /// leaves the main window as it is).
     pub(crate) fn main_zen(&self) -> bool {
         self.zen
-            && self
-                .zen_panel
-                .as_ref()
-                .is_none_or(|p| self.layout.window_of(p).is_none())
+            && self.zen_panel.as_ref().is_none_or(|p| {
+                self.layout.window_of(p).is_none() && self.layout.window_place(p).is_none()
+            })
     }
 
     /// The panel zen mode draws alone in the detached window `window`
@@ -2929,6 +2958,24 @@ impl Workbench {
                 }
                 json!({ "area": area_name(*area), "folded": folded })
             }
+            Change::FoldWindow(window, area, folded) => {
+                if *area == Area::Center && *folded {
+                    return Err("the centre never folds".into());
+                }
+                if self.layout.window_areas(window).is_none() {
+                    return Err(format!("window `{window}` has no areas"));
+                }
+                if !folded
+                    && self
+                        .flyout
+                        .as_ref()
+                        .is_some_and(|p| self.layout.window_place(p) == Some((window, *area)))
+                {
+                    self.flyout = None;
+                }
+                self.layout.fold_in_window(window, *area, *folded);
+                json!({ "window": window, "area": area_name(*area), "folded": folded })
+            }
             Change::Flyout(p, open) => {
                 let spec = spec_of(p)?;
                 if !*open {
@@ -2937,13 +2984,18 @@ impl Workbench {
                     }
                     return Ok(json!({ "panel": p, "open": false }));
                 }
-                let area = self
-                    .layout
-                    .area_of(p)
-                    .ok_or_else(|| format!("{} is not in an area", spec.title))?;
-                if !matches!(area, Area::StartSide | Area::EndSide)
-                    || !self.layout.folded.contains(&area)
-                {
+                // In the main window's areas, or in another window's.
+                let (area, folded) = match self.layout.window_place(p) {
+                    Some((window, area)) => (area, self.layout.window_folded(window, area)),
+                    None => {
+                        let area = self
+                            .layout
+                            .area_of(p)
+                            .ok_or_else(|| format!("{} is not in an area", spec.title))?;
+                        (area, self.layout.folded.contains(&area))
+                    }
+                };
+                if !matches!(area, Area::StartSide | Area::EndSide) || !folded {
                     return Err(format!(
                         "{} is not in a folded side area: only those open as a flyout",
                         spec.title
@@ -3845,7 +3897,7 @@ pub(crate) fn dock_id(area: Area) -> Id {
     Id::unique(("egui_pop.area", area_name(area)))
 }
 /// An area as the interface names it ("the start side bar").
-fn area_text(ctx: &egui::Context, area: Area) -> String {
+pub(crate) fn area_text(ctx: &egui::Context, area: Area) -> String {
     strings::tr(
         ctx,
         match area {
@@ -5558,7 +5610,7 @@ fn panel_mark(
     clippy::too_many_arguments,
     reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
 )]
-fn strip_icon(
+pub(crate) fn strip_icon(
     app: &AppHandle,
     ui: &mut Ui,
     kit: &Kit,
@@ -5712,7 +5764,9 @@ pub(crate) fn go_to_region(
                 let panels: Vec<PanelId> = wb.layout.active_in(a).into_iter().cloned().collect();
                 panels
             });
-            let panel = active.and_then(|p| p.into_iter().find(|p| drawable(app, p)));
+            let panel = active
+                .and_then(|p| p.into_iter().find(|p| drawable(app, p)))
+                .or_else(|| window_areas::region_panel(app, &hop.region));
             if let Some(panel) = panel {
                 app.focus_panel(&panel);
             }
@@ -5870,7 +5924,7 @@ fn flyout_width(
 /// (`overlay::hold`), so Escape (the top overlay first) or a click away
 /// closes it; a combo box or a context menu opened in it is part of it.
 /// Returns false once the stack closed it.
-fn flyout_body(
+pub(crate) fn flyout_body(
     app: &AppHandle,
     ui: &mut Ui,
     kit: &Kit,

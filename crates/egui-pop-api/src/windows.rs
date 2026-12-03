@@ -1318,6 +1318,22 @@ impl AppHandle {
             e.dispatcher = Some(keys);
         }
         for d in dispatched {
+            // F6 goes through this window's regions, which only its own
+            // pass knows: run here, not before the main window's pass.
+            let back = if d.command == crate::workbench::CMD_NEXT_REGION {
+                Some(false)
+            } else if d.command == crate::workbench::CMD_PREVIOUS_REGION {
+                Some(true)
+            } else {
+                None
+            };
+            if let Some(back) = back {
+                let user = egui_pop_model::commands::Origin::User;
+                if let Err(e) = crate::workbench::go_to_region(self, &user, back) {
+                    log::debug!("F6 in window `{id}`: {e}");
+                }
+                continue;
+            }
             self.run_in_context(d.command, serde_json::Value::Null, cx.clone());
         }
     }

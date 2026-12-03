@@ -584,6 +584,9 @@ Zones and blocks, the workbench, the layout controls, slot regions, palettes, ar
   </tr>
   <tr>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/regions-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/regions-pop-dark.png" width="200" alt="regions-pop-dark"></a><br>regions-pop-dark</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/window-workbench-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/window-workbench-pop-dark.png" width="200" alt="window-workbench-pop-dark"></a><br>window-workbench-pop-dark</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/window-workbench-folded-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/window-workbench-folded-pop-dark.png" width="200" alt="window-workbench-folded-pop-dark"></a><br>window-workbench-folded-pop-dark</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/window-workbench-flyout-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/window-workbench-flyout-pop-dark.png" width="200" alt="window-workbench-flyout-pop-dark"></a><br>window-workbench-flyout-pop-dark</td>
   </tr>
 </table>
 

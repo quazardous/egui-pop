@@ -1,3 +1,4 @@
 pop.panel.open
   1. pop.workbench.panel_open (owner egui_pop): nothing
 pop.panel.home
+pop.panel.home_area
