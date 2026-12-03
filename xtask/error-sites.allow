@@ -1,0 +1,58 @@
+# Error sites that bypass the notice router, per kind and file (see `cargo
+# xtask error-sites` and xtask/src/error_sites.rs for what is counted). An
+# error is raised as a notice; a count here may only go down, and a file
+# not listed under a kind has none. Written by `cargo xtask error-sites
+# --update`, which only lowers it.
+
+[toast]
+"crates/egui-pop-api/src/app.rs" = 1
+"crates/egui-pop-api/src/clipboard.rs" = 2
+"crates/egui-pop-api/src/contexts.rs" = 3
+"crates/egui-pop-api/src/history.rs" = 1
+"crates/egui-pop-api/src/history_view.rs" = 1
+"crates/egui-pop-api/src/links.rs" = 1
+"crates/egui-pop-api/src/toasts.rs" = 1
+"crates/egui-pop-gallery/src/pages/jobs.rs" = 1
+"crates/egui-pop-gallery/src/pages/toasts.rs" = 6
+"crates/egui-pop-platform/src/crash.rs" = 1
+"crates/egui-pop-platform/src/notify.rs" = 1
+"crates/egui-pop/examples/minimal.rs" = 1
+
+[indicator_text]
+"crates/egui-pop-api/src/admin/shell.rs" = 3
+"crates/egui-pop-api/src/files/browser.rs" = 1
+"crates/egui-pop-views/src/library/grid.rs" = 1
+
+[colored_label]
+"crates/egui-pop-api/src/dialogs.rs" = 1
+"crates/egui-pop-api/src/files.rs" = 1
+"crates/egui-pop-api/src/files/preview.rs" = 1
+"crates/egui-pop-api/src/palette.rs" = 1
+"crates/egui-pop-api/src/settings_window.rs" = 6
+"crates/egui-pop-api/src/theme_editor.rs" = 11
+"crates/egui-pop-core/src/number.rs" = 1
+"crates/egui-pop-gallery/src/pages/builtins.rs" = 2
+"crates/egui-pop-gallery/src/pages/display.rs" = 1
+"crates/egui-pop-gallery/src/pages/dj.rs" = 2
+"crates/egui-pop-gallery/src/pages/editor.rs" = 3
+"crates/egui-pop-gallery/src/pages/linked.rs" = 2
+"crates/egui-pop-gallery/src/pages/overview.rs" = 6
+"crates/egui-pop-gallery/src/pages/preview.rs" = 1
+"crates/egui-pop-gallery/src/pages/theme_editor.rs" = 2
+"crates/egui-pop-gallery/src/pages/timeline.rs" = 2
+"crates/egui-pop-gallery/src/pages/tokens.rs" = 1
+"crates/egui-pop-gallery/src/pages/tracks.rs" = 1
+"crates/egui-pop-views/src/tree/mod.rs" = 1
+
+[status_danger_label]
+"crates/egui-pop-api/src/admin/shell.rs" = 1
+"crates/egui-pop-api/src/dialogs.rs" = 2
+"crates/egui-pop-api/src/files.rs" = 1
+"crates/egui-pop-api/src/files/preview.rs" = 1
+"crates/egui-pop-api/src/jobs_centre.rs" = 2
+"crates/egui-pop-api/src/theme_editor.rs" = 2
+"crates/egui-pop-core/src/fault.rs" = 1
+"crates/egui-pop-gallery/src/pages/overview.rs" = 1
+"crates/egui-pop-gallery/src/pages/preview.rs" = 1
+"crates/egui-pop-gallery/src/pages/tokens.rs" = 1
+"crates/egui-pop-views/src/tree/mod.rs" = 1

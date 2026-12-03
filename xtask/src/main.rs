@@ -15,6 +15,10 @@
 //! crate is in exactly one row of the component families' table, ADR 0027
 //! (`families.rs`).
 //!
+//! `error-sites [--check | --update]` checks that the sites showing an
+//! error outside the notice router (hand-made toasts, red labels, message
+//! badges) only go down, per file and kind (`error_sites.rs`).
+//!
 //! `doc-paths --check` checks that every Rust path the documentation
 //! names in backticks (in docs/, and in the crates' rustdoc) resolves in
 //! the crates' source (`doc_paths.rs`).
@@ -58,6 +62,7 @@ use std::process::{Command, ExitCode, Stdio};
 mod affected;
 mod bus;
 mod doc_paths;
+mod error_sites;
 mod experimental;
 mod families;
 mod gallery;
@@ -97,6 +102,10 @@ Tasks:
                          in exactly one family row of ADR 0027
   bus --check            no library crate constructs the bus it publishes
                          on: the application supplies it (ADR 0030)
+  error-sites [--check | --update]
+                         the sites showing an error outside the notice
+                         router only go down; allowlist in
+                         xtask/error-sites.allow
   doc-paths --check      every `egui_pop_*::a::b` path named in docs/
                          or in rustdoc (//!, ///) resolves to a module or
                          an item of the crates;
@@ -386,6 +395,7 @@ fn main() -> ExitCode {
         Some("ui-index") => ui_index::ui_index(&args[1..]),
         Some("families") => families::families(&args[1..]),
         Some("bus") => bus::bus(&args[1..]),
+        Some("error-sites") => error_sites::error_sites(&args[1..]),
         Some("doc-paths") => doc_paths::doc_paths(&args[1..]),
         Some("experimental") => experimental::experimental(&args[1..]),
         Some("publish") => publish::publish(&args[1..]),
