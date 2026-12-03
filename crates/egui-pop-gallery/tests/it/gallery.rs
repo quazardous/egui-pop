@@ -1601,6 +1601,16 @@ fn the_settings_app_shows_generated_pages_value_scopes_and_search() {
     h.get_by_label("Cancel").click();
     h.run();
     h.run();
+    // A list row's detail sheet: its lines, multi-line text kept.
+    h.get_by_label("Details: French").click();
+    h.run();
+    h.run();
+    h.get_by_label("About: A Romance language.\nSpoken in Europe, Africa and America.");
+    egui_pop_test::assert_all_named(&h);
+    results.add(h.try_window_shot("admin-detail-pop-dark"));
+    h.key_press(egui::Key::Escape);
+    h.run();
+    h.run();
     // The search covers every scope; the hits are editable in place.
     let hint = "Search every setting";
     h.get_by_role_and_label(egui::accesskit::Role::SearchInput, hint)

@@ -175,6 +175,9 @@ pub const ADMIN_NO_RECORDS: StrKey = StrKey::new("egui-pop-admin-no-records", "N
 /// Beside a list read again: its rows are the last ones until the new
 /// ones come.
 pub const ADMIN_REFRESHING: StrKey = StrKey::new("egui-pop-admin-refreshing", "Refreshing…");
+/// A record row's button opening its detail sheet: its name and tooltip.
+pub const ADMIN_DETAIL_OPEN: StrKey =
+    StrKey::new("egui-pop-admin-detail-open", "Details: { $row }");
 pub const ADMIN_SECTION_GESTURES: StrKey =
     StrKey::new("egui-pop-admin-section-gestures", "Pointer gestures");
 pub const ADMIN_SECTION_ADVANCED: StrKey =
@@ -1819,6 +1822,7 @@ pub const ALL: &[StrKey] = &[
     ADMIN_ADVANCED_OPEN,
     ADMIN_NO_RECORDS,
     ADMIN_REFRESHING,
+    ADMIN_DETAIL_OPEN,
     ADMIN_SCOPE_GENERAL,
     ADMIN_SCOPE_INTERFACE,
     ADMIN_SCOPE_INPUT,

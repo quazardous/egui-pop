@@ -1234,6 +1234,50 @@ pub struct Records {
     /// Event kinds after which it is read again (`storage.*`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refresh: Vec<String>,
+    /// A row's detail sheet: a Details button on each row opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Detail>,
+}
+
+/// A row's detail sheet ([`Records::detail`]): a window-modal sheet
+/// listing the row's declared keys as label and value lines, multi-line
+/// text kept, for a record holding more than its row shows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Detail {
+    /// The key whose value titles the sheet; none: the row's title (a
+    /// list's title key, else the first column's, else the record's id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_key: Option<String>,
+    /// The lines, in order.
+    pub lines: Vec<DetailLine>,
+}
+
+/// One line of a detail sheet: the record's key it shows and its label.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DetailLine {
+    pub key: String,
+    pub title: String,
+}
+
+impl Detail {
+    pub fn new() -> Detail {
+        Detail::default()
+    }
+
+    /// The key whose value titles the sheet.
+    pub fn title(mut self, key: &str) -> Detail {
+        self.title_key = Some(key.into());
+        self
+    }
+
+    /// A line: the record's value at `key`, labelled `title`.
+    pub fn line(mut self, key: &str, title: &str) -> Detail {
+        self.lines.push(DetailLine {
+            key: key.into(),
+            title: title.into(),
+        });
+        self
+    }
 }
 
 impl Records {
@@ -1250,6 +1294,7 @@ impl Records {
             row_actions: Vec::new(),
             empty: None,
             refresh: Vec::new(),
+            detail: None,
         }
     }
 
@@ -1360,6 +1405,35 @@ impl Records {
     pub fn refresh(mut self, event: &str) -> Records {
         self.refresh.push(event.into());
         self
+    }
+
+    /// A detail sheet for each row ([`Detail`]): a Details button on the
+    /// row opens it.
+    pub fn detail(mut self, detail: Detail) -> Records {
+        self.detail = Some(detail);
+        self
+    }
+
+    /// A row's title: its value at the list's title key, else at the
+    /// first column's key, else its id.
+    pub fn row_title(&self, row: &Json) -> String {
+        let key = self
+            .title_key
+            .as_deref()
+            .or_else(|| self.columns.first().map(|c| c.key.as_str()))
+            .unwrap_or(&self.key);
+        cell_text(&row[key])
+    }
+
+    /// A detail sheet's title for a row: its value at the sheet's title
+    /// key, else the row's title.
+    pub fn detail_title(&self, row: &Json) -> String {
+        self.detail
+            .as_ref()
+            .and_then(|d| d.title_key.as_deref())
+            .map(|k| cell_text(&row[k]))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| self.row_title(row))
     }
 
     /// The rows in a source's answer: the array at the pointer, its
@@ -2513,6 +2587,37 @@ mod tests {
         assert!(Records::rows_of(&answer, "/none").is_empty());
         assert_eq!(cell_text(&json!(["a", 2])), "a, 2");
         assert_eq!(tone_named("problem"), Some(Tone::Danger));
+    }
+
+    #[test]
+    fn a_detail_sheet_round_trips_and_titles_itself() {
+        let r = Records::command("nodes", "Nodes", "storage.nodes", "/nodes", "id")
+            .titles("name", None)
+            .detail(Detail::new().line("kind", "Kind").line("status", "Status"));
+        let m = Manifest::new(FORMAT).section("storage/nodes", "Nodes", |s| {
+            s.list(r.clone());
+        });
+        assert_eq!(Manifest::from_json(&m.to_json()).unwrap(), m);
+        let item = &m.to_json()["sections"][0]["groups"][0]["items"][0];
+        assert_eq!(item["detail"]["lines"][1]["key"], "status");
+        assert!(item["detail"].get("title_key").is_none());
+        let row = json!({"id": "n1", "name": "NAS", "host": "cloudy"});
+        assert_eq!(r.row_title(&row), "NAS");
+        assert_eq!(r.detail_title(&row), "NAS");
+        let r = r.detail(Detail::new().title("host"));
+        assert_eq!(r.detail_title(&row), "cloudy");
+        // An empty title key falls back to the row's title.
+        assert_eq!(r.detail_title(&json!({"id": "n2", "name": "PC"})), "PC");
+        // Without a detail, nothing is written.
+        let plain = Records::hook("x", "", "h", "id");
+        assert!(
+            serde_json::to_value(&plain)
+                .unwrap()
+                .get("detail")
+                .is_none()
+        );
+        assert_eq!(plain.row_title(&row), "n1");
+        assert_eq!(plain.column("host", "Host").row_title(&row), "cloudy");
     }
 
     #[test]

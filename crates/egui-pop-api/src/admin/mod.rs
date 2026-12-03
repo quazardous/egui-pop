@@ -65,6 +65,7 @@
 //! `gestures`, `fonts`, `settings-page`); the settings window of before
 //! opens from General › Advanced.
 
+mod detail;
 pub mod focus;
 pub mod quick;
 mod shell;
