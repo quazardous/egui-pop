@@ -1354,6 +1354,26 @@ fn row_actions(
     }
 }
 
+/// A row's Details button ([`Records::detail`]): an icon named and
+/// tipped "Details: <row>", opening the row's detail sheet.
+fn detail_button(ui: &mut Ui, app: &AppHandle, admin: &Admin, r: &Records, row: &Json) {
+    use egui_pop_core::icon::{Icon, IconWidget};
+    if r.detail.is_none() {
+        return;
+    }
+    let name = strings::tr_with(
+        ui.ctx(),
+        &txt::ADMIN_DETAIL_OPEN,
+        &[("row", strings::Arg::Str(&r.row_title(row)))],
+    );
+    let resp = ui.add(IconWidget::new(Icon::Info).sense_click().label(&name));
+    if resp.clicked()
+        && let Err(e) = admin.open_detail(app, r, row)
+    {
+        log::warn!("{e}");
+    }
+}
+
 /// A column's cell: its text, its meter, or its icon.
 fn cell(ui: &mut Ui, c: &Column, row: &Json, tone: Option<Tone>) -> egui::Response {
     let v = &row[c.key.as_str()];
@@ -1469,7 +1489,7 @@ fn icon_cell(
 
 /// A record's words in the interface's language: plain text as it is, a
 /// keyed text translated with its arguments.
-fn cell_words(ctx: &egui::Context, t: &CellText) -> String {
+pub(super) fn cell_words(ctx: &egui::Context, t: &CellText) -> String {
     match t {
         CellText::Plain(s) => s.clone(),
         CellText::Key { key, text, args } => {
@@ -1615,7 +1635,7 @@ fn records_read(
                                     .strong(),
                             );
                         }
-                        if !r.row_actions.is_empty() {
+                        if !r.row_actions.is_empty() || r.detail.is_some() {
                             ui.label("");
                         }
                         ui.end_row();
@@ -1639,9 +1659,10 @@ fn records_read(
                             for f in &extra {
                                 row_field_shown(ui, app, admin, r, f, row, &v, &cx, false);
                             }
-                            if !r.row_actions.is_empty() {
+                            if !r.row_actions.is_empty() || r.detail.is_some() {
                                 ui.horizontal(|ui| {
                                     row_actions(ui, app, admin, &mut r.row_actions.iter(), &v, &cx);
+                                    detail_button(ui, app, admin, r, row);
                                 });
                             }
                             ui.end_row();
@@ -1666,6 +1687,7 @@ fn records_read(
                     egui::Layout::right_to_left(Align::Center),
                     |ui| {
                         ui.set_max_width(width);
+                        detail_button(ui, app, admin, r, row);
                         row_actions(ui, app, admin, &mut r.row_actions.iter().rev(), &v, &cx);
                         for c in r.columns.iter().rev() {
                             if matches!(c.kind, CellKind::Meter | CellKind::Icon) {

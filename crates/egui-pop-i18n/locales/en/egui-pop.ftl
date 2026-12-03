@@ -1181,6 +1181,8 @@ egui-pop-admin-advanced-open = Open the settings window…
 
 egui-pop-admin-close = Close
 
+egui-pop-admin-detail-open = Details: { $row }
+
 egui-pop-admin-focus = Settings for
 
 egui-pop-admin-focus-tip = Whose values these settings show and change. Settings with no such level are the app's, the same everywhere.

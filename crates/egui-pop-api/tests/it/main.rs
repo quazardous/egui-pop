@@ -12,6 +12,7 @@ mod support;
 
 mod about;
 mod admin;
+mod admin_detail;
 mod admin_focus;
 mod admin_quick;
 mod admin_sheet;

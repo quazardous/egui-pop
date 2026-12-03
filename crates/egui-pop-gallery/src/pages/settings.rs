@@ -13,8 +13,8 @@
 use egui::{RichText, Ui};
 use egui_pop::api::admin::model::hooks::Hook;
 use egui_pop::api::admin::model::{
-    Action, Callout, Confirmation, FORMAT, Field, FieldKind, Manifest, Records, RowField, Status,
-    Tone, Wizard,
+    Action, Callout, Confirmation, Detail, FORMAT, Field, FieldKind, Manifest, Records, RowField,
+    Status, Tone, Wizard,
 };
 use egui_pop::api::admin::store::{CompositeStore, MemoryStore};
 use egui_pop::api::admin::{ADMIN, CMD_OPEN, CMD_WIZARD_OPEN, ExtraScope};
@@ -134,9 +134,9 @@ impl Plugin for SettingsPage {
                 "gallery.greeting.languages",
                 Hook::Records(Box::new(|| {
                     vec![
-                        serde_json::json!({ "id": "en", "name": "English", "greeting": "Hello", "state": "success", "known": 0.9, "knownText": "Most people", "strong": true }),
-                        serde_json::json!({ "id": "fr", "name": "French", "greeting": "Bonjour", "state": "success", "known": 0.4, "knownText": "Many people", "strong": false }),
-                        serde_json::json!({ "id": "eo", "name": "Esperanto", "greeting": "Saluton", "state": "warning", "known": 0.05, "knownText": "A few people", "strong": false }),
+                        serde_json::json!({ "id": "en", "name": "English", "greeting": "Hello", "state": "success", "known": 0.9, "knownText": "Most people", "strong": true, "about": "A Germanic language.\nSpoken on every continent." }),
+                        serde_json::json!({ "id": "fr", "name": "French", "greeting": "Bonjour", "state": "success", "known": 0.4, "knownText": "Many people", "strong": false, "about": "A Romance language.\nSpoken in Europe, Africa and America." }),
+                        serde_json::json!({ "id": "eo", "name": "Esperanto", "greeting": "Saluton", "state": "warning", "known": 0.05, "knownText": "A few people", "strong": false, "about": "A constructed language, from 1887." }),
                     ]
                 })),
             );
@@ -144,7 +144,7 @@ impl Plugin for SettingsPage {
                 "general/greetings",
                 "Greetings",
                 |s| {
-                    s.description("Records from a hook: a table and a list, each row with its fields and actions.")
+                    s.description("Records from a hook: a table and a list, each row with its fields and actions; a list row opens its detail sheet.")
                         .group("table", "Table")
                         .table(
                             Records::hook("languages", "", "gallery.greeting.languages", "id")
@@ -172,7 +172,13 @@ impl Plugin for SettingsPage {
                         .group("list", "List")
                         .list(
                             Records::hook("list", "", "gallery.greeting.languages", "id")
-                                .titles("name", Some("greeting")),
+                                .titles("name", Some("greeting"))
+                                .detail(
+                                    Detail::new()
+                                        .line("greeting", "Greeting")
+                                        .line("knownText", "Known by")
+                                        .line("about", "About"),
+                                ),
                         )
                         .list(
                             Records::hook("none", "", "gallery.greeting.none", "id")
