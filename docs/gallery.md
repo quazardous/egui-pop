@@ -676,6 +676,7 @@ Settings, the Settings app (generated pages, a manifest's section, value scopes,
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/admin-import-diff-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/admin-import-diff-pop-dark.png" width="200" alt="admin-import-diff-pop-dark"></a><br>admin-import-diff-pop-dark</td>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/admin-agents-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/admin-agents-pop-dark.png" width="200" alt="admin-agents-pop-dark"></a><br>admin-agents-pop-dark</td>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/jobs-sources-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/jobs-sources-pop-dark.png" width="200" alt="jobs-sources-pop-dark"></a><br>jobs-sources-pop-dark</td>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/admin-detail-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/admin-detail-pop-dark.png" width="200" alt="admin-detail-pop-dark"></a><br>admin-detail-pop-dark</td>
   </tr>
 </table>
 
