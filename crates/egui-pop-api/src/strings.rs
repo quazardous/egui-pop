@@ -1163,6 +1163,25 @@ pub const JOB_HIDE_LOG: StrKey = StrKey::new("egui-pop-job-hide-log", "Hide the 
 /// Why the host refused a request.
 pub const JOB_REFUSED: StrKey = StrKey::new("egui-pop-job-refused", "Refused: { $error }");
 pub const JOB_NO_LOG: StrKey = StrKey::new("egui-pop-job-no-log", "No log yet.");
+/// An application row's states the jobs' own lack.
+pub const JOB_QUEUED: StrKey = StrKey::new("egui-pop-job-queued", "queued");
+pub const JOB_WAITING: StrKey = StrKey::new("egui-pop-job-waiting", "waiting");
+/// An application row's "open" action.
+pub const JOB_OPEN: StrKey = StrKey::new("egui-pop-job-open", "Open");
+/// An application row as assistive technologies name it.
+pub const JOB_ROW_NAME: StrKey = StrKey::new("egui-pop-job-row-name", "{ $job }, { $state }");
+/// The jobs list's filter bar.
+pub const JOBS_FILTER: StrKey = StrKey::new("egui-pop-jobs-filter", "Filter the jobs");
+/// A source's toggle in the filter bar, as assistive technologies name it.
+pub const JOBS_FILTER_SOURCE: StrKey =
+    StrKey::new("egui-pop-jobs-filter-source", "Show { $source }");
+/// A state's choice in the filter bar, as assistive technologies name it.
+pub const JOBS_FILTER_STATE: StrKey = StrKey::new("egui-pop-jobs-filter-state", "Show: { $state }");
+/// The filter bar's states.
+pub const JOBS_STATE_ALL: StrKey = StrKey::new("egui-pop-jobs-state-all", "All");
+pub const JOBS_STATE_ACTIVE: StrKey = StrKey::new("egui-pop-jobs-state-active", "Active");
+pub const JOBS_STATE_DONE: StrKey = StrKey::new("egui-pop-jobs-state-done", "Done");
+pub const JOBS_STATE_FAILED: StrKey = StrKey::new("egui-pop-jobs-state-failed", "Failed");
 
 // The theme editor.
 
@@ -2096,6 +2115,17 @@ pub const ALL: &[StrKey] = &[
     JOB_HIDE_LOG,
     JOB_REFUSED,
     JOB_NO_LOG,
+    JOB_QUEUED,
+    JOB_WAITING,
+    JOB_OPEN,
+    JOB_ROW_NAME,
+    JOBS_FILTER,
+    JOBS_FILTER_SOURCE,
+    JOBS_FILTER_STATE,
+    JOBS_STATE_ALL,
+    JOBS_STATE_ACTIVE,
+    JOBS_STATE_DONE,
+    JOBS_STATE_FAILED,
     FRAME_WINDOW_MENU,
     FRAME_LOGO,
     WINDOW_EXIT_FULLSCREEN,

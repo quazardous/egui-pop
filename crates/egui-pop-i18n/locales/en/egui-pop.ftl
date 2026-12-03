@@ -1997,19 +1997,27 @@ egui-pop-job-no-log = No log yet.
 
 egui-pop-job-of = { $done } of { $total }
 
+egui-pop-job-open = Open
+
 egui-pop-job-orphaned = { $state }, its plugin { $plugin } is off
 
 egui-pop-job-pause = Pause
 
 egui-pop-job-paused = paused
 
+egui-pop-job-queued = queued
+
 egui-pop-job-refused = Refused: { $error }
 
 egui-pop-job-resume = Resume
 
+egui-pop-job-row-name = { $job }, { $state }
+
 egui-pop-job-running = running
 
 egui-pop-job-show-log = Show the log of { $job }
+
+egui-pop-job-waiting = waiting
 
 egui-pop-jobs-active = Jobs: { $count }
 
@@ -2019,11 +2027,25 @@ egui-pop-jobs-clear = Clear finished
 
 egui-pop-jobs-failed = Failed: { $count }
 
+egui-pop-jobs-filter = Filter the jobs
+
+egui-pop-jobs-filter-source = Show { $source }
+
+egui-pop-jobs-filter-state = Show: { $state }
+
 egui-pop-jobs-history = History
 
 egui-pop-jobs-none = No jobs.
 
 egui-pop-jobs-open-panel = Open the panel
+
+egui-pop-jobs-state-active = Active
+
+egui-pop-jobs-state-all = All
+
+egui-pop-jobs-state-done = Done
+
+egui-pop-jobs-state-failed = Failed
 
 egui-pop-jobs-title = Jobs
 

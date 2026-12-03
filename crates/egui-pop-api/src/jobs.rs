@@ -44,6 +44,15 @@
 //!   (`jobs_cancelled`, `jobs_orphaned`). An orphaned job is not waited
 //!   on: [`JobsService::idle`] leaves it out (nothing owns it, it may
 //!   never end) and [`JobsService::orphans`] lists it.
+//! - An application adds rows of its own, as **row sources**
+//!   ([`egui_pop_model::job_rows`]): it asks `pop.jobs.rows` with a
+//!   source's every row ([`AppHandle::request_job_rows`], or on the bus
+//!   from any thread) and `pop.jobs.source.drop` to take it away; the
+//!   plugin's listener ([`JOB_SOURCES`]) keeps them
+//!   ([`JobsService::sources`]) and the jobs centre shows them beside the
+//!   jobs, filtered by source and state ([`JobsService::filter`]). A
+//!   plugin disconnected takes the sources it owns with it
+//!   (`job_sources_dropped` in `plugin.disconnected`'s counts).
 //! - Time left comes from the plugin's clock ([`JobsPlugin::clock`]),
 //!   the motion clock by default (`egui_pop_core::motion`, frozen in
 //!   tests); tests may give a
@@ -87,14 +96,15 @@ use egui_pop_model::clock::SharedClock;
 use egui_pop_model::commands::CommandSpec;
 use egui_pop_model::commands::Origin;
 use egui_pop_model::ids::{BlockId, CommandId, PluginId, StepId};
+use egui_pop_model::job_rows::{RowFilter, RowSource};
 use egui_pop_model::jobs::{Incoming, Job, JobEventKind, Jobs, Left, Request, Summary};
 use egui_pop_model::panels::{Area, PanelSpec};
 use serde_json::{Value as Json, json};
 
 use crate::app::AppHandle;
 use crate::bus::{
-    self, JobAsk, JobCancel, JobEvent, JobEvents, JobPause, JobResume, JobRetry, PluginConnect,
-    PluginDisconnect,
+    self, JOB_SOURCES, JobAsk, JobCancel, JobEvent, JobEvents, JobPause, JobResume, JobRetry,
+    JobRowsAsk, JobRowsSet, JobSourceDrop, PluginConnect, PluginDisconnect,
 };
 use crate::hooks::On;
 use crate::services::ServiceToken;
@@ -155,6 +165,10 @@ struct State {
     now: f64,
     /// The jobs whose log console is open.
     expanded: BTreeSet<String>,
+    /// The application's row sources, in the order they were declared.
+    sources: Vec<RowSource>,
+    /// What the list shows.
+    filter: RowFilter,
 }
 
 /// The jobs, folded from the journal: what views and agents read.
@@ -289,12 +303,80 @@ impl JobsService {
         }
     }
 
+    /// The application's row sources, in the order they were declared
+    /// (`pop.jobs.rows`).
+    pub fn sources(&self) -> Vec<RowSource> {
+        lock(&self.state).sources.clone()
+    }
+
+    /// A row source, by id.
+    pub fn source(&self, id: &str) -> Option<RowSource> {
+        lock(&self.state)
+            .sources
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+    }
+
+    /// Declares a source or replaces its rows (its title and owner too);
+    /// whether anything changed.
+    pub(crate) fn set_rows(&self, ask: &JobRowsAsk) -> bool {
+        let mut s = lock(&self.state);
+        match s.sources.iter_mut().find(|x| x.id == ask.source) {
+            Some(x) => {
+                let changed = x.title != ask.title || x.owner != ask.owner || x.rows != ask.rows;
+                x.title.clone_from(&ask.title);
+                x.owner.clone_from(&ask.owner);
+                x.rows.clone_from(&ask.rows);
+                changed
+            }
+            None => {
+                let mut source = RowSource::new(&ask.source, &ask.title, &ask.owner);
+                source.rows.clone_from(&ask.rows);
+                s.sources.push(source);
+                true
+            }
+        }
+    }
+
+    /// Takes a source away; whether it was there.
+    pub(crate) fn drop_source(&self, id: &str) -> bool {
+        let mut s = lock(&self.state);
+        let before = s.sources.len();
+        s.sources.retain(|x| x.id != id);
+        s.sources.len() != before
+    }
+
+    /// Takes away the sources any of `owners` declared; their ids.
+    fn drop_owned_by(&self, owners: &[&str]) -> Vec<String> {
+        let mut s = lock(&self.state);
+        let gone: Vec<String> = s
+            .sources
+            .iter()
+            .filter(|x| owners.contains(&x.owner.as_str()))
+            .map(|x| x.id.clone())
+            .collect();
+        s.sources.retain(|x| !gone.contains(&x.id));
+        gone
+    }
+
+    /// What the list shows: the sources hidden and the states shown.
+    pub fn filter(&self) -> RowFilter {
+        lock(&self.state).filter.clone()
+    }
+
+    pub fn set_filter(&self, filter: RowFilter) {
+        lock(&self.state).filter = filter;
+    }
+
     /// What the `jobs` collector shows.
     pub fn describe(&self) -> Json {
         let now = self.now();
         let s = lock(&self.state);
         let mut d = s.jobs.describe(now);
         d["expanded"] = json!(s.expanded);
+        d["sources"] = json!(s.sources);
+        d["filter"] = json!(s.filter);
         d["now"] = json!(now);
         d
     }
@@ -403,8 +485,18 @@ fn listen_request<P: Point<Input = JobAsk, Value = Vec<String>>>(
 /// an earlier connection.
 fn listen(app: &AppHandle, owner: &str) {
     let kernel = app.bus();
-    for point in bus::JOB_POINTS.iter().chain(&bus::PLUGIN_POINTS) {
-        for id in [MODEL, HOST, CANCEL_ON_DISCONNECT, ADOPT_ON_CONNECT] {
+    for point in bus::JOB_POINTS
+        .iter()
+        .chain(&bus::PLUGIN_POINTS)
+        .chain(&bus::JOB_ROW_POINTS)
+    {
+        for id in [
+            MODEL,
+            HOST,
+            CANCEL_ON_DISCONNECT,
+            ADOPT_ON_CONNECT,
+            JOB_SOURCES,
+        ] {
             kernel.unlisten(point, id);
         }
     }
@@ -422,6 +514,34 @@ fn listen(app: &AppHandle, owner: &str) {
         }
         Ok(())
     }));
+    // The row sources: asked from any thread, so the listener holds the
+    // service and the context to wake, not the application.
+    if let Some(service) = app.service(&JOBS) {
+        let ctx = app.egui();
+        let (s, c) = (service.clone(), ctx.clone());
+        listened.push(
+            kernel.listen::<JobRowsSet>(JOB_SOURCES, mine(), move |ask, did| {
+                if s.set_rows(ask) {
+                    did.push(format!(
+                        "{JOB_SOURCES}: `{}` has {} row(s)",
+                        ask.source,
+                        ask.rows.len()
+                    ));
+                    c.request_repaint();
+                }
+                Ok(())
+            }),
+        );
+        listened.push(
+            kernel.listen::<JobSourceDrop>(JOB_SOURCES, mine(), move |ask, did| {
+                if service.drop_source(&ask.source) {
+                    did.push(format!("{JOB_SOURCES}: `{}` dropped", ask.source));
+                    ctx.request_repaint();
+                }
+                Ok(())
+            }),
+        );
+    }
     listened.push(kernel.listen::<PluginDisconnect>(
         CANCEL_ON_DISCONNECT,
         mine(),
@@ -436,6 +556,11 @@ fn listen(app: &AppHandle, owner: &str) {
             let left = jobs
                 .with(|j| j.left_by(&[change.plugin.as_str(), change.owner.as_str()], &commands));
             owner_gone(&app, &change.plugin, &left);
+            // Its row sources go with it.
+            let dropped = jobs.drop_owned_by(&[change.plugin.as_str(), change.owner.as_str()]);
+            if !dropped.is_empty() {
+                counts.insert("job_sources_dropped".into(), json!(dropped.len()));
+            }
             // The model follows what was said, in this call.
             app.deliver_events();
             counts.insert("jobs_cancelled".into(), json!(left.cancel.len()));

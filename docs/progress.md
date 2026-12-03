@@ -387,6 +387,72 @@ let app = App::builder()
 # let _ = app;
 ```
 
+### An application's rows: row sources
+
+Not all background work is a host job: an application may wait on
+promises, keep links to other machines, or watch conditions. Instead of
+a list of its own, it declares a **row source**, and the jobs centre
+shows its rows beside the jobs (`egui_pop::model::job_rows`). The
+source is on the bus, so nothing else needs to know it:
+
+- `pop.jobs.rows` (`JobRowsSet`, a `JobRowsAsk`) declares a source, or
+  replaces its rows: its id, its title (the filter's label), its owner,
+  and every row it has now. `pop.jobs.source.drop` (`JobSourceDrop`)
+  takes it away. Both may be asked from any thread on the bus the
+  application holds (`app.bus().alter::<JobRowsSet>(…)`), or with
+  `AppHandle::request_job_rows` and `request_job_source_drop`.
+  `JobsPlugin`'s listener (`pop.jobs.sources`) keeps them
+  (`JobsService::sources`).
+- A plugin disconnected takes the sources it owns with it
+  (`job_sources_dropped` in `plugin.disconnected`'s counts).
+- Each row (`JobRow`): an id, a title, a state (`queued`, `running`,
+  `waiting`, `done`, `failed`), its progress when it knows it (0 to 1:
+  a bar), a detail line (also its tooltip), a registry symbol
+  (`JobBadge`, its tip its accessible name), a group, and actions
+  (`RowAction`: `cancel`, `retry` or `open`, each a command run with its
+  arguments; its label the kind's unless it gives a `title`).
+- The list shows each source's rows under its title, ungrouped rows
+  first, then each group under its name. The source decides when a row
+  goes: the jobs centre keeps no history of them.
+- Once a source is declared, a **filter bar** shows: a toggle per source
+  (egui-pop's own jobs first, `OWN_SOURCE`) and the states shown (all,
+  active, done, failed); `JobsService::filter` and `set_filter` read and
+  set it. Without a source, the list is as before, unfiltered.
+- Accessibility: each source's rows are a list named by its title, each
+  row a list item named "title, state" ("Sync with the NAS, waiting"),
+  each action a button named with its row ("Retry: Sync with the NAS");
+  the filter bar is a toolbar ("Filter the jobs"), its source toggles
+  check boxes ("Show Network"), its states radio buttons ("Show:
+  Failed").
+
+```rust
+use egui_pop::prelude::*;
+use egui_pop::api::bus::JobRowsAsk;
+use egui_pop::api::jobs::{JOBS, JobsPlugin};
+use egui_pop::model::job_rows::{JobRow, RowAction, RowActionKind, RowState};
+use serde_json::json;
+
+let app = App::builder()
+    .plugin(JobsPlugin::default())
+    .build(&egui_pop::egui::Context::default())
+    .unwrap();
+let h = app.handle();
+h.request_job_rows(JobRowsAsk::new(
+    "nodes",
+    "Network",
+    "my_app",
+    vec![
+        JobRow::new("nas", "Sync with the NAS", RowState::Waiting)
+            .detail("The NAS is asleep")
+            .group("Machines")
+            .action(RowAction::new(RowActionKind::Retry, "nodes.wake").args(json!({ "node": "nas" }))),
+    ],
+));
+assert_eq!(h.service(&JOBS).unwrap().sources()[0].rows.len(), 1);
+```
+
+The gallery's Jobs page adds a demo source ("Add a row source").
+
 ## Skeletons and empty states
 
 `egui_pop::core::placeholder`:

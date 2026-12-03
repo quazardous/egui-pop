@@ -35,6 +35,8 @@
 //! - [`values`]: the value store (descriptors, writes with origins,
 //!   gestures, undo, listeners, settings);
 //! - [`doc`]: versioned documents and their migrations;
+//! - [`job_rows`]: the rows an application adds to the jobs list, its
+//!   row sources, and the list's filter by source and state;
 //! - [`jobs`]: the host's background jobs, folded from its `job.*`
 //!   events, each with an estimated overall fraction;
 //! - [`notice`]: notices, one message for people raised once (an
@@ -54,6 +56,7 @@ pub mod field;
 pub mod fuzzy;
 pub mod history;
 pub mod ids;
+pub mod job_rows;
 pub mod jobs;
 pub mod keymap;
 pub mod layout;

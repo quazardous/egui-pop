@@ -1495,19 +1495,27 @@ egui-pop-job-no-log = Pas encore de journal.
 
 egui-pop-job-of = { $done } sur { $total }
 
+egui-pop-job-open = Ouvrir
+
 egui-pop-job-orphaned = { $state }, son plugin { $plugin } est désactivé
 
 egui-pop-job-pause = Pause
 
 egui-pop-job-paused = en pause
 
+egui-pop-job-queued = en file d’attente
+
 egui-pop-job-refused = Refusé : { $error }
 
 egui-pop-job-resume = Reprendre
 
+egui-pop-job-row-name = { $job }, { $state }
+
 egui-pop-job-running = en cours
 
 egui-pop-job-show-log = Afficher le journal de { $job }
+
+egui-pop-job-waiting = en attente
 
 egui-pop-jobs-active = Tâches : { $count }
 
@@ -1517,11 +1525,25 @@ egui-pop-jobs-clear = Effacer les terminées
 
 egui-pop-jobs-failed = Échecs : { $count }
 
+egui-pop-jobs-filter = Filtrer les tâches
+
+egui-pop-jobs-filter-source = Afficher { $source }
+
+egui-pop-jobs-filter-state = Afficher : { $state }
+
 egui-pop-jobs-history = Historique
 
 egui-pop-jobs-none = Aucune tâche.
 
 egui-pop-jobs-open-panel = Ouvrir le panneau
+
+egui-pop-jobs-state-active = En cours
+
+egui-pop-jobs-state-all = Toutes
+
+egui-pop-jobs-state-done = Terminées
+
+egui-pop-jobs-state-failed = Échouées
 
 egui-pop-jobs-title = Tâches
 

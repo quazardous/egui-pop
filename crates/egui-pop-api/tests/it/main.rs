@@ -61,6 +61,7 @@ mod host_journal;
 mod icons;
 mod jobs;
 mod jobs_bus;
+mod jobs_sources;
 mod key_scopes;
 mod keys;
 mod kits;

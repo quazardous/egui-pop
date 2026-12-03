@@ -6493,6 +6493,58 @@ fn the_jobs_page_folds_a_pretend_hosts_jobs() {
 }
 
 #[test]
+fn the_jobs_centre_shows_an_applications_row_source_filtered() {
+    use egui::accesskit::Role;
+    let mut h = harness(options("pop-dark", Density::Comfortable, "jobs"));
+    h.run();
+    h.get_by_label("Start the demo jobs").click();
+    h.run();
+    h.get_by_label("Add a row source").click_accesskit();
+    h.run();
+    assert_eq!(
+        h.get_by_label("Filter the jobs").accesskit_node().role(),
+        Role::Toolbar
+    );
+    assert_eq!(
+        h.get_by_label("Sync with the NAS, waiting")
+            .accesskit_node()
+            .role(),
+        Role::ListItem
+    );
+    // egui-pop's own jobs hidden: the source's rows alone.
+    h.get_by_label("Show Jobs").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Export 12 images").is_none());
+    h.body_shot("jobs-sources-pop-dark");
+    h.get_by_label("Show Jobs").click_accesskit();
+    h.run();
+    // A row's action runs its command with its arguments.
+    h.get_by_label("Retry: Sync with the NAS").click_accesskit();
+    h.run();
+    let app = h.state().app.handle().clone();
+    assert!(
+        app.context()
+            .get("galleryDialogSent")
+            .contains("wake the NAS")
+    );
+    // Failed only: the failed row and the failed upload once it failed.
+    h.get_by_label("Show: Failed").click_accesskit();
+    h.run();
+    assert!(
+        h.query_by_label("Thumbnails of 12 photos, failed")
+            .is_some()
+    );
+    assert!(h.query_by_label("Sync with the NAS, waiting").is_none());
+    h.get_by_label("Show: All").click_accesskit();
+    h.run();
+    // The source dropped: its rows and the filter bar go.
+    h.get_by_label("Drop the row source").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Filter the jobs").is_none());
+    assert!(h.query_by_label("Sync with the NAS, waiting").is_none());
+}
+
+#[test]
 fn the_jobs_centre_opens_a_jobs_log_console_in_the_page_and_the_popover() {
     use egui::accesskit::Role;
     use egui_pop::api::jobs::JOBS;
