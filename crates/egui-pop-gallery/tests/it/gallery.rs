@@ -4793,10 +4793,23 @@ fn last_step(h: &Harness<'_, Gallery>, step: &str) -> Option<egui_pop::api::step
 fn the_tree_page_loads_lazily_follows_changes_and_vetoes_a_drop() {
     let mut h = harness(options("pop-dark", Density::Comfortable, "tree"));
     run_until(&mut h, |h| h.query_by_label("Photos").is_some());
-    // Lazy: a branch's files come from a thread once it is opened.
+    // Lazy: a branch's files come from a thread once it is opened. The
+    // answers are held back while the test looks for the loading row: on a
+    // loaded machine the frames alone can outlast the source's delay.
+    let hold = |h: &mut Harness<'_, Gallery>, hold: bool| {
+        let f = h.state().app.handle().debug_call_as(
+            "gallery.tree",
+            "hold_loads",
+            &serde_json::json!({ "hold": hold }),
+            egui_pop::model::commands::Origin::User,
+        );
+        assert!(f.ok, "{f:?}");
+    };
+    hold(&mut h, true);
     egui_pop_test::double_click(&mut h, "Photos");
     h.run();
     assert!(h.query_by_label("Loading…").is_some());
+    hold(&mut h, false);
     run_until(&mut h, |h| h.query_by_label("cover.jpg").is_some());
     assert!(
         h.query_by_label("IMG_2023_0001.raw").is_none(),
@@ -8507,14 +8520,37 @@ for_each_page!(per_page! { every_page_ends_in_a_short_window, super::page_ends_i
 
 // The viewport page's tiles come from worker threads, at their own pace:
 // its check above passes every time, not only when they come quickly.
-#[test]
-fn the_viewport_page_ends_in_a_short_window_twenty_times_in_a_row() {
-    for run in 1..=20 {
+// Twenty runs, five to a test: the twenty in one test ran past the test
+// runner's deadline on a loaded machine.
+fn the_viewport_page_ends_in_a_short_window_five_times(first: u32) {
+    for run in first..first + 5 {
         assert_eq!(
             check_short_page("pop-dark", Density::Comfortable, "viewport").err(),
             None,
             "run {run}"
         );
+    }
+}
+
+mod the_viewport_page_ends_in_a_short_window_twenty_times_in_a_row {
+    #[test]
+    fn runs_1_to_5() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(1);
+    }
+
+    #[test]
+    fn runs_6_to_10() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(6);
+    }
+
+    #[test]
+    fn runs_11_to_15() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(11);
+    }
+
+    #[test]
+    fn runs_16_to_20() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(16);
     }
 }
 
