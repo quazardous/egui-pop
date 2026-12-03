@@ -98,6 +98,12 @@
 //! or said orphaned by a listener of its disconnection, and taken back by
 //! one of its connection.
 //!
+//! An application's own rows in the jobs list are on it too
+//! ([`job_rows`](egui_pop_model::job_rows)): a **row source** is declared,
+//! its rows replaced, by `pop.jobs.rows` ([`JobRowsSet`]) and taken away
+//! by `pop.jobs.source.drop` ([`JobSourceDrop`]), from any thread; the
+//! jobs plugin's listener ([`JOB_SOURCES`]) keeps them for the list.
+//!
 //! Files dropped from another program are on it too: every window's pass
 //! reads the files dropped on it once, as its `pop.files.drop` ([`FilesDrop`],
 //! a [`FileDrop`] naming the window); whoever takes them listens, and
@@ -202,6 +208,10 @@ pub mod drag;
 pub use drag::{DRAG_POINTS, DragBegin, DragDelivery, DragDrop, DragStart, TARGET as DRAG_TARGET};
 pub(crate) mod files;
 pub use files::{BROWSER as FILES_BROWSER, FILES_POINTS, FileDrop, FilesDrop};
+pub(crate) mod job_rows;
+pub use job_rows::{
+    JOB_ROW_POINTS, JobRowsAsk, JobRowsSet, JobSourceAsk, JobSourceDrop, SOURCES as JOB_SOURCES,
+};
 pub(crate) mod layout;
 pub use layout::{
     LAYOUT_POINTS, LAYOUT_SAVE, LayoutChange, LayoutChanged, SETTLE as LAYOUT_SETTLE,
@@ -677,8 +687,8 @@ pub const PLUGIN_POINTS: [&str; 2] = [PluginConnect::ID.as_str(), PluginDisconne
 /// Every point egui-pop declares: the window, job, plugin, files,
 /// settings, drag, screen, panel state, layout, panel description and
 /// command, area, panel opening, panel retitling, zen and command
-/// label and notice points.
-pub const POINTS: [&str; 33] = [
+/// label, notice and job row source points.
+pub const POINTS: [&str; 35] = [
     WindowOpen::ID.as_str(),
     WindowClose::ID.as_str(),
     WindowReparent::ID.as_str(),
@@ -712,6 +722,8 @@ pub const POINTS: [&str; 33] = [
     NoticeResolved::ID.as_str(),
     NoticeSeen::ID.as_str(),
     NoticeDismissed::ID.as_str(),
+    JobRowsSet::ID.as_str(),
+    JobSourceDrop::ID.as_str(),
 ];
 
 /// egui-pop's contract table (ADR 0030): every point it declares on the
@@ -803,6 +815,12 @@ pub const CONTRACT: &[PointDecl] = &[
     ),
     PointDecl::of::<NoticeDismissed>(
         "Notices were put away by the user, by their ids: the store drops them.",
+    ),
+    PointDecl::of::<JobRowsSet>(
+        "An application's row source in the jobs list is declared or its rows replaced, from any thread: the source's id, title (the filter's label), owner and every row it has now (id, title, state, progress, detail, symbol, group, actions); the jobs plugin keeps them, and the list shows them beside its own jobs.",
+    ),
+    PointDecl::of::<JobSourceDrop>(
+        "An application's row source is taken away from the jobs list, its rows with it, from any thread; a plugin disconnected takes the sources it owns with it.",
     ),
 ];
 
@@ -1604,6 +1622,26 @@ impl AppHandle {
     /// (docs/stability.md).</div>
     pub fn request_panel_state(&self, ask: PanelStateAsk) -> Vec<String> {
         emit_with::<PanelStateSet>(self, ask, Vec::new())
+    }
+
+    /// Declares a row source in the jobs list, or replaces its rows
+    /// (`pop.jobs.rows`): its listeners run now (the jobs plugin's keeps
+    /// them for the list). What they did, one line each. An application
+    /// holding the bus may ask it there, from any thread.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn request_job_rows(&self, ask: JobRowsAsk) -> Vec<String> {
+        emit_with::<JobRowsSet>(self, ask, Vec::new())
+    }
+
+    /// Takes a row source away from the jobs list
+    /// (`pop.jobs.source.drop`), its rows with it.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn request_job_source_drop(&self, ask: JobSourceAsk) -> Vec<String> {
+        emit_with::<JobSourceDrop>(self, ask, Vec::new())
     }
 
     /// Describes a declared panel (`pop.panel.describe`): its listeners run

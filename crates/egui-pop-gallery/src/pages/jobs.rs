@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use egui::Ui;
 use egui_pop::api::bus::JobEventKind;
+use egui_pop::api::bus::{JobRowsAsk, JobSourceAsk};
 use egui_pop::api::jobs::{JOBS, STEP_ESTIMATE};
 use egui_pop::api::jobs_centre::PANEL_JOBS;
 use egui_pop::api::stories::Story;
@@ -15,7 +16,8 @@ use egui_pop::api::toasts::{TOASTS, Toast};
 use egui_pop::api::{AppHandle, Ctx, Plugin, PluginError};
 use egui_pop::core::widgets;
 use egui_pop::model::ids::{PluginId, StoryId};
-use egui_pop::model::jobs::{Job, Request};
+use egui_pop::model::job_rows::{JobRow, RowAction, RowActionKind, RowState};
+use egui_pop::model::jobs::{Job, JobBadge, Request};
 use serde_json::{Value as Json, json};
 
 use super::dialogs::CMD_DONE;
@@ -345,6 +347,42 @@ impl Plugin for JobsPage {
     }
 }
 
+/// The demo row source's id.
+pub const DEMO_SOURCE: &str = "gallery.network";
+
+/// The demo row source: what an application keeps an eye on that is not
+/// one of the host's jobs (a machine asleep, a copy going on, a promise
+/// that failed), each row's actions running the dialogs page's command.
+fn demo_rows() -> Vec<JobRow> {
+    let done = |what: &str| json!({ "what": what });
+    vec![
+        JobRow::new("nas", "Sync with the NAS", RowState::Waiting)
+            .detail("The NAS is asleep")
+            .badge(JobBadge::new("phosphor:hard-drives", "On the NAS"))
+            .group("Machines")
+            .action(
+                RowAction::new(RowActionKind::Retry, CMD_DONE.as_str()).args(done("wake the NAS")),
+            )
+            .action(
+                RowAction::new(RowActionKind::Cancel, CMD_DONE.as_str())
+                    .args(done("stop the sync")),
+            ),
+        JobRow::new("laptop", "Copy to the laptop", RowState::Running)
+            .progress(0.4)
+            .detail("120 of 300 photos")
+            .badge(JobBadge::new("phosphor:laptop", "On the laptop"))
+            .group("Machines"),
+        JobRow::new("thumbs", "Thumbnails of 12 photos", RowState::Failed)
+            .detail("The disk is full")
+            .action(
+                RowAction::new(RowActionKind::Open, CMD_DONE.as_str())
+                    .args(done("open the disk"))
+                    .title("Show the disk"),
+            ),
+        JobRow::new("index", "Index the new folder", RowState::Queued),
+    ]
+}
+
 /// A job's estimate as text.
 pub fn estimate(job: &Job) -> String {
     match job.percent() {
@@ -414,6 +452,19 @@ fn show(ui: &mut Ui, app: &AppHandle, sim: &Sim) {
             app.focus_panel(&PANEL_JOBS);
         }
     });
-    ui.weak("The same list as the status bar's popover and the Jobs panel. The chevron before a job opens its log console, remembered per job.");
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Add a row source").clicked() {
+            app.request_job_rows(JobRowsAsk::new(
+                DEMO_SOURCE,
+                "Network",
+                JOBS_PAGE.as_str(),
+                demo_rows(),
+            ));
+        }
+        if ui.button("Drop the row source").clicked() {
+            app.request_job_source_drop(JobSourceAsk::new(DEMO_SOURCE, JOBS_PAGE.as_str()));
+        }
+    });
+    ui.weak("The same list as the status bar's popover and the Jobs panel. The chevron before a job opens its log console, remembered per job. A row source is what an application adds on the bus (pop.jobs.rows): its rows show under its title, and a filter bar picks the sources and states shown.");
     egui_pop::api::jobs_centre::show(ui, app);
 }

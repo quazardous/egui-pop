@@ -13,6 +13,16 @@
 //! (dismiss). A batch's children fold under it. Finished jobs go to the
 //! history, cleared by hand.
 //!
+//! An application adds rows of its own as **row sources** (promises it
+//! waits on, links to other machines; [`egui_pop_model::job_rows`]),
+//! kept on the bus (`pop.jobs.rows`, [`crate::jobs`]): each source's rows
+//! show under its title, by group, each with its symbol, state, bar,
+//! detail and actions (cancel, retry, open, each a command). Once a
+//! source is declared, a filter bar shows or hides each source (egui-pop's
+//! own jobs among them) and picks the states shown (all, active, done,
+//! failed). Each row is a list item named "title, state", each action a
+//! button named "action: title".
+//!
 //! A small chevron before each job opens its **log console**: the
 //! lines of its `job.log` events. The state is remembered per job
 //! (`JobsService::expanded`), so the panel, the popover and the toast
@@ -33,6 +43,9 @@ use egui_pop_core::strings;
 use egui_pop_core::theme::Tokens;
 use egui_pop_core::ui::UiPop;
 use egui_pop_model::ids::PanelId;
+use egui_pop_model::job_rows::{
+    JobRow, OWN_SOURCE, RowAction, RowActionKind, RowFilter, RowSource, RowState, StateFilter,
+};
 use egui_pop_model::jobs::{Job, JobBadge, JobState, Request};
 
 use crate::app::AppHandle;
@@ -411,22 +424,252 @@ pub fn job_row(ui: &mut Ui, app: &AppHandle, jobs: &JobsService, job: &Job, dept
     }
 }
 
-/// The list: the jobs going on, then the history.
+/// An application row's state as words.
+pub fn row_state_text(ctx: &egui::Context, state: RowState) -> String {
+    strings::tr(
+        ctx,
+        match state {
+            RowState::Queued => &txt::JOB_QUEUED,
+            RowState::Running => &txt::JOB_RUNNING,
+            RowState::Waiting => &txt::JOB_WAITING,
+            RowState::Done => &txt::JOB_DONE,
+            RowState::Failed => &txt::JOB_FAILED,
+        },
+    )
+}
+
+/// The tone an application row's bar takes.
+fn row_tone(state: RowState) -> Tone {
+    match state {
+        RowState::Running => Tone::Accent,
+        RowState::Queued | RowState::Waiting => Tone::Muted,
+        RowState::Done => Tone::Success,
+        RowState::Failed => Tone::Danger,
+    }
+}
+
+/// An application row's action as a button: its label (the kind's, or
+/// its own), named with the row; a click runs its command.
+fn row_action(ui: &mut Ui, app: &AppHandle, row: &JobRow, action: &RowAction) {
+    let ctx = ui.ctx().clone();
+    let label = action.title.clone().unwrap_or_else(|| {
+        strings::tr(
+            &ctx,
+            match action.kind {
+                RowActionKind::Cancel => &strings::CANCEL,
+                RowActionKind::Retry => &strings::RETRY,
+                RowActionKind::Open => &txt::JOB_OPEN,
+            },
+        )
+    });
+    let command = egui_pop_model::ids::CommandId::new(&action.command).ok();
+    let busy = command.as_ref().is_some_and(|c| app.running(c));
+    let r = ui.add_enabled(
+        command.is_some() && !busy,
+        egui::Button::new(&label).small(),
+    );
+    a11y::name(
+        &r,
+        egui::Role::Button,
+        &strings::tr_args(
+            &ctx,
+            &txt::JOB_ACTION_NAME,
+            &[("action", &label), ("job", &row.title)],
+        ),
+    );
+    if r.clicked()
+        && let Some(command) = command
+    {
+        app.run(command, action.args.clone());
+    }
+}
+
+/// Draws one row of an application's source: its symbol, title, state
+/// and actions, then its bar (when it knows its progress) and its
+/// detail, also its tooltip. A list item named "title, state".
+pub fn source_row(ui: &mut Ui, app: &AppHandle, row: &JobRow) {
+    let ctx = ui.ctx().clone();
+    let t = Tokens::of(&ctx);
+    let state = row_state_text(&ctx, row.state);
+    let item = ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            if let Some(badge) = &row.badge {
+                badge_icon(ui, badge);
+            }
+            let title = ui.label(RichText::new(&row.title).strong());
+            if let Some(detail) = &row.detail {
+                title.on_hover_text(detail);
+            }
+            let color = match row.state {
+                RowState::Failed => t.status.danger,
+                RowState::Done => t.status.success,
+                _ => t.text.muted,
+            };
+            ui.label(RichText::new(&state).small().color(color));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Right to left: the first declared ends up rightmost.
+                for action in &row.actions {
+                    row_action(ui, app, row, action);
+                }
+            });
+        });
+        let inset = if row.badge.is_some() {
+            t.size.icon_inline + t.space.s
+        } else {
+            0.0
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(inset);
+            ui.vertical(|ui| {
+                if let Some(p) = row.progress {
+                    let mut bar = ProgressBar::new(Some(p as f32))
+                        .tone(row_tone(row.state))
+                        .label(&row.title);
+                    if let Some(detail) = &row.detail {
+                        bar = bar.text(detail);
+                    }
+                    ui.add(bar);
+                }
+                if let Some(detail) = row.detail.as_ref().filter(|d| !d.is_empty()) {
+                    ui.meta(detail);
+                }
+            });
+        });
+    });
+    a11y::name(
+        &item.response,
+        egui::Role::ListItem,
+        &strings::tr_args(
+            &ctx,
+            &txt::JOB_ROW_NAME,
+            &[("job", &row.title), ("state", &state)],
+        ),
+    );
+}
+
+/// A source's rows that the filter admits, under its title, by group
+/// (rows without a group first). Whether it drew any.
+fn source_rows(ui: &mut Ui, app: &AppHandle, source: &RowSource, filter: &RowFilter) -> bool {
+    let rows: Vec<&JobRow> = source
+        .rows
+        .iter()
+        .filter(|r| filter.admits(&source.id, r.state))
+        .collect();
+    if rows.is_empty() {
+        return false;
+    }
+    let t = Tokens::of(ui.ctx());
+    let mut groups: Vec<Option<&str>> = Vec::new();
+    for r in &rows {
+        let g = r.group.as_deref();
+        if !groups.contains(&g) {
+            groups.push(g);
+        }
+    }
+    groups.sort_by_key(Option::is_some);
+    ui.section_title(&source.title);
+    let list = ui.vertical(|ui| {
+        for group in groups {
+            if let Some(g) = group {
+                ui.weak(g);
+            }
+            for row in rows.iter().filter(|r| r.group.as_deref() == group) {
+                source_row(ui, app, row);
+                ui.add_space(t.space.s);
+            }
+        }
+    });
+    a11y::name(&list.response, egui::Role::List, &source.title);
+    true
+}
+
+/// The filter bar, when an application declared a source: a toggle per
+/// source (egui-pop's jobs first), then the states shown.
+fn filter_bar(ui: &mut Ui, jobs: &JobsService, sources: &[RowSource]) {
+    let ctx = ui.ctx().clone();
+    let mut filter = jobs.filter();
+    let before = filter.clone();
+    let bar = ui.horizontal_wrapped(|ui| {
+        let own = strings::tr(&ctx, &txt::JOBS_TITLE);
+        let all = std::iter::once((OWN_SOURCE, own.as_str()))
+            .chain(sources.iter().map(|s| (s.id.as_str(), s.title.as_str())));
+        for (id, title) in all {
+            let shown = filter.shows(id);
+            let r = ui.selectable_label(shown, title);
+            let name = strings::tr_args(&ctx, &txt::JOBS_FILTER_SOURCE, &[("source", title)]);
+            r.widget_info(move || {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, true, shown, &name)
+            });
+            if r.clicked() {
+                filter.set_shown(id, !shown);
+            }
+        }
+        ui.separator();
+        for state in StateFilter::ALL {
+            let label = strings::tr(
+                &ctx,
+                match state {
+                    StateFilter::All => &txt::JOBS_STATE_ALL,
+                    StateFilter::Active => &txt::JOBS_STATE_ACTIVE,
+                    StateFilter::Done => &txt::JOBS_STATE_DONE,
+                    StateFilter::Failed => &txt::JOBS_STATE_FAILED,
+                },
+            );
+            let on = filter.state == state;
+            let r = ui.selectable_label(on, &label);
+            let name = strings::tr_args(&ctx, &txt::JOBS_FILTER_STATE, &[("state", &label)]);
+            r.widget_info(move || {
+                egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, &name)
+            });
+            if r.clicked() {
+                filter.state = state;
+            }
+        }
+    });
+    a11y::name(
+        &bar.response,
+        egui::Role::Toolbar,
+        &strings::tr(&ctx, &txt::JOBS_FILTER),
+    );
+    if filter != before {
+        jobs.set_filter(filter);
+    }
+}
+
+/// The list: the filter bar (when an application declared a row
+/// source), the jobs going on, each source's rows, then the history.
+/// Without a source it is the jobs alone, unfiltered.
 pub fn show(ui: &mut Ui, app: &AppHandle) {
     let ctx = ui.ctx().clone();
     let t = Tokens::of(&ctx);
     let Some(jobs) = app.service(&JOBS) else {
         return;
     };
-    let roots = jobs.roots();
-    if roots.is_empty() {
-        ui.weak(strings::tr(&ctx, &txt::JOBS_NONE));
-        return;
-    }
+    let sources = jobs.sources();
+    let filter = if sources.is_empty() {
+        RowFilter::default()
+    } else {
+        filter_bar(ui, &jobs, &sources);
+        ui.add_space(t.space.s);
+        jobs.filter()
+    };
+    let roots: Vec<Job> = jobs
+        .roots()
+        .into_iter()
+        .filter(|j| filter.admits_job(j))
+        .collect();
     let (active, ended): (Vec<&Job>, Vec<&Job>) = roots.iter().partition(|j| j.active());
     for job in &active {
         job_row(ui, app, &jobs, job, 0);
         ui.add_space(t.space.s);
+    }
+    let mut drawn = !roots.is_empty();
+    for source in &sources {
+        drawn |= source_rows(ui, app, source, &filter);
+    }
+    if !drawn {
+        ui.weak(strings::tr(&ctx, &txt::JOBS_NONE));
+        return;
     }
     if !ended.is_empty() {
         ui.add_space(t.space.s);
