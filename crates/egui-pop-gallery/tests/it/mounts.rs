@@ -13,30 +13,48 @@ use egui_pop::model::mount::{self, Fit};
 use egui_pop_gallery::{Gallery, Options};
 use egui_pop_test::hosts::{Draw, MockHost};
 
-/// Each component's fixture: the gallery story that draws it.
-const FIXTURES: &[(&str, &str)] = &[
-    ("viewport", "viewport"),
-    ("navigator", "navigator"),
-    ("node-graph", "node-graph"),
-    ("curves", "grading"),
-    ("wheels", "grading"),
-    ("histogram", "images"),
-    ("thumbnail", "images"),
-    ("library-grid", "library"),
-    ("filmstrip", "library"),
-    ("compare", "library"),
-    ("tree", "tree"),
-    ("table", "table"),
-    ("text-editor", "text-editor"),
-    ("code-editor", "code-editor"),
-    ("terminal", "terminal"),
-    ("sliders", "sliders"),
-    ("forms", "values"),
-    ("progress", "progress"),
-    ("jobs-centre", "jobs"),
-    ("theme-editor", "theme-editor"),
-    ("tips", "tips"),
-];
+/// Each component's fixture (the gallery story that draws it), and one
+/// test per component in `every_component_mounts_in_every_host_that_accepts_it`:
+/// the whole matrix in one test ran past the test runner's deadline on a
+/// loaded machine, a component at a time stays well within it.
+macro_rules! fixtures {
+    ($($id:ident $component:literal $story:literal;)*) => {
+        const FIXTURES: &[(&str, &str)] = &[$(($component, $story)),*];
+
+        mod every_component_mounts_in_every_host_that_accepts_it {
+            $(
+                #[test]
+                fn $id() {
+                    super::mounts_in_every_host_that_accepts_it($component);
+                }
+            )*
+        }
+    };
+}
+
+fixtures! {
+    viewport "viewport" "viewport";
+    navigator "navigator" "navigator";
+    node_graph "node-graph" "node-graph";
+    curves "curves" "grading";
+    wheels "wheels" "grading";
+    histogram "histogram" "images";
+    thumbnail "thumbnail" "images";
+    library_grid "library-grid" "library";
+    filmstrip "filmstrip" "library";
+    compare "compare" "library";
+    tree "tree" "tree";
+    table "table" "table";
+    text_editor "text-editor" "text-editor";
+    code_editor "code-editor" "code-editor";
+    terminal "terminal" "terminal";
+    sliders "sliders" "sliders";
+    forms "forms" "values";
+    progress "progress" "progress";
+    jobs_centre "jobs-centre" "jobs";
+    theme_editor "theme-editor" "theme-editor";
+    tips "tips" "tips";
+}
 
 struct Scene {
     gallery: Gallery,
@@ -91,46 +109,49 @@ fn every_component_has_a_fixture() {
     }
 }
 
-#[test]
-fn every_component_mounts_in_every_host_that_accepts_it() {
+/// A component's gallery story, mounted in a mock host built from each
+/// host's offer that accepts it.
+fn mounts_in_every_host_that_accepts_it(component: &str) {
     let hosts = egui_pop::mounts::hosts();
-    for m in egui_pop::mounts::components() {
-        let story = FIXTURES
-            .iter()
-            .find(|(c, _)| *c == m.id)
-            .map(|(_, s)| StoryId::new(*s).unwrap())
-            .expect("a fixture");
-        let mut h = harness();
-        settle(&mut h);
-        for offer in hosts.iter().filter(|o| MockHost::supported(o)) {
-            let fit = mount::check(&m, offer);
-            if !fit.fits() {
-                continue;
-            }
-            let where_ = format!("{} in {}", m.id, offer.id);
-            let app = app(&h);
-            assert_eq!(app.mount(&m.id, &offer.id).as_ref(), Ok(&fit), "{where_}");
-            let shown = story.clone();
-            let draw: Draw = Rc::new(move |ui: &mut egui::Ui, app: &AppHandle| {
-                app.show_story(ui, &shown);
-            });
-            h.state_mut().host = Some(MockHost::new(offer.clone(), draw));
-            settle(&mut h);
-            let faults = egui_pop::core::fault::faults(&h.ctx);
-            assert!(faults.is_empty(), "{where_}: {faults:?}");
-            assert!(
-                app.diagnostics().is_empty(),
-                "{where_}: {:?}",
-                app.diagnostics()
-            );
-            let unnamed = egui_pop_test::unnamed_interactive(&h);
-            assert!(unnamed.is_empty(), "{where_}: unnamed {unnamed:?}");
-            if let Some(mut host) = h.state_mut().host.take() {
-                host.close(&app);
-            }
-            assert!(app.unmount(&m.id, &offer.id), "{where_}");
-            settle(&mut h);
+    let m = egui_pop::mounts::components()
+        .into_iter()
+        .find(|m| m.id == component)
+        .unwrap_or_else(|| panic!("no component `{component}`"));
+    let story = FIXTURES
+        .iter()
+        .find(|(c, _)| *c == m.id)
+        .map(|(_, s)| StoryId::new(*s).unwrap())
+        .expect("a fixture");
+    let mut h = harness();
+    settle(&mut h);
+    for offer in hosts.iter().filter(|o| MockHost::supported(o)) {
+        let fit = mount::check(&m, offer);
+        if !fit.fits() {
+            continue;
         }
+        let where_ = format!("{} in {}", m.id, offer.id);
+        let app = app(&h);
+        assert_eq!(app.mount(&m.id, &offer.id).as_ref(), Ok(&fit), "{where_}");
+        let shown = story.clone();
+        let draw: Draw = Rc::new(move |ui: &mut egui::Ui, app: &AppHandle| {
+            app.show_story(ui, &shown);
+        });
+        h.state_mut().host = Some(MockHost::new(offer.clone(), draw));
+        settle(&mut h);
+        let faults = egui_pop::core::fault::faults(&h.ctx);
+        assert!(faults.is_empty(), "{where_}: {faults:?}");
+        assert!(
+            app.diagnostics().is_empty(),
+            "{where_}: {:?}",
+            app.diagnostics()
+        );
+        let unnamed = egui_pop_test::unnamed_interactive(&h);
+        assert!(unnamed.is_empty(), "{where_}: unnamed {unnamed:?}");
+        if let Some(mut host) = h.state_mut().host.take() {
+            host.close(&app);
+        }
+        assert!(app.unmount(&m.id, &offer.id), "{where_}");
+        settle(&mut h);
     }
 }
 

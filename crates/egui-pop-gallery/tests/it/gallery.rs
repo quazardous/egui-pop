@@ -8497,14 +8497,37 @@ for_each_page!(per_page! { every_page_ends_in_a_short_window, super::page_ends_i
 
 // The viewport page's tiles come from worker threads, at their own pace:
 // its check above passes every time, not only when they come quickly.
-#[test]
-fn the_viewport_page_ends_in_a_short_window_twenty_times_in_a_row() {
-    for run in 1..=20 {
+// Twenty runs, five to a test: the twenty in one test ran past the test
+// runner's deadline on a loaded machine.
+fn the_viewport_page_ends_in_a_short_window_five_times(first: u32) {
+    for run in first..first + 5 {
         assert_eq!(
             check_short_page("pop-dark", Density::Comfortable, "viewport").err(),
             None,
             "run {run}"
         );
+    }
+}
+
+mod the_viewport_page_ends_in_a_short_window_twenty_times_in_a_row {
+    #[test]
+    fn runs_1_to_5() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(1);
+    }
+
+    #[test]
+    fn runs_6_to_10() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(6);
+    }
+
+    #[test]
+    fn runs_11_to_15() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(11);
+    }
+
+    #[test]
+    fn runs_16_to_20() {
+        super::the_viewport_page_ends_in_a_short_window_five_times(16);
     }
 }
 
