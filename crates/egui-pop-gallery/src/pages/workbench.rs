@@ -10,8 +10,12 @@
 //! a column by the workbench's commands. The scratch pad opens as many
 //! times as asked (a panel declared with several instances), each with a
 //! count of its own kept in the layout.
+//! A second application window has a workbench of its own: the outline
+//! and the console docked around its content, its side folding to a
+//! strip whose icons open a flyout.
 
 use egui::Ui;
+use egui_pop::api::bus::{OpenPlace, PanelOpenAsk};
 use egui_pop::api::dialogs::{Confirm, DIALOGS};
 use egui_pop::api::steps::Before;
 use egui_pop::api::stories::Story;
@@ -36,6 +40,28 @@ pub const CONSOLE: PanelId = PanelId::from_static("gallery.console");
 pub const NOTES: PanelId = PanelId::from_static("gallery.notes");
 /// The "multi" demo: a scratch pad declared with several instances.
 pub const SCRATCH: PanelId = PanelId::from_static("gallery.scratch");
+
+/// The second window of the window workbench demo.
+pub const SECOND_WINDOW: &str = "gallery.second";
+
+/// Opens the second window, its workbench holding the outline on its
+/// start side and the console at its bottom (`pop.panel.open` asked from
+/// that window, in each panel's declared area).
+pub fn open_second_window(app: &AppHandle) {
+    app.open_window(
+        egui_pop::api::windows::WindowSpec::new(SECOND_WINDOW, "Second window")
+            .size([720.0, 480.0]),
+        |ui, _| {
+            ui.heading("Second window");
+            ui.label("Its own content, with panels docked around it.");
+        },
+    );
+    for (panel, area) in [(OUTLINE, Area::StartSide), (CONSOLE, Area::Bottom)] {
+        let ask = PanelOpenAsk::new(panel.as_str(), OpenPlace::Area(area), "gallery")
+            .origin(SECOND_WINDOW);
+        let _ = app.open_panel(ask);
+    }
+}
 
 /// The context key the move veto reads.
 const VETO: &str = "galleryVetoMoves";
@@ -260,6 +286,15 @@ fn show(ui: &mut Ui, app: &AppHandle) {
         }
         if ui.button("Dock Notes back").clicked() {
             app.attach_panel(&NOTES);
+        }
+        if ui
+            .button("Open a second window with its workbench")
+            .clicked()
+        {
+            open_second_window(app);
+        }
+        if ui.button("Fold its start side").clicked() {
+            app.fold_window_area(SECOND_WINDOW, Area::StartSide, true);
         }
     });
     let mut veto = app.context().get(VETO) == "true";

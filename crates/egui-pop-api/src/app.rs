@@ -3367,6 +3367,9 @@ impl AppHandle {
             if let Some(home) = from.home {
                 args["home"] = Json::String(home);
             }
+            if let Some(area) = from.area {
+                args["home_area"] = Json::String(crate::workbench::area_name(area).into());
+            }
         }
         let id = step.clone();
         let focused = self.focused_panel();
@@ -3550,6 +3553,23 @@ impl AppHandle {
     /// Folds an area to its strip, or unfolds it (`workbench.fold`).
     pub fn fold_area(&self, area: Area, folded: bool) -> Option<Outcome> {
         self.change_workbench(crate::workbench::Change::Fold(area, folded))
+    }
+
+    /// Folds an application window's area to its strip, or unfolds it
+    /// (`workbench.fold` with `window`): a side area keeps a strip with
+    /// its panels' icons, each opening its panel as a flyout; the bottom
+    /// goes out of sight. Refused for a window without areas and for the
+    /// centre; `window` the main window's id folds the main window's.
+    ///
+    /// <div class="warning">Experimental: may change in any release
+    /// (docs/stability.md).</div>
+    pub fn fold_window_area(&self, window: &str, area: Area, folded: bool) -> Option<Outcome> {
+        let change = if window == crate::windows::WindowId::MAIN {
+            crate::workbench::Change::Fold(area, folded)
+        } else {
+            crate::workbench::Change::FoldWindow(window.to_string(), area, folded)
+        };
+        self.change_workbench(change)
     }
 
     /// Opens a folded side area's panel alone over the centre, as a

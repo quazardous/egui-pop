@@ -936,6 +936,11 @@ pub struct WindowAreas {
     /// The window's id, as the application opened it.
     pub window: String,
     pub areas: Vec<(Area, Node)>,
+    /// Its areas folded to their strip (a side area) or out of sight (the
+    /// bottom), as the main window's [`Layout::folded`]. A layout saved
+    /// before them reads as one with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folded: Vec<Area>,
 }
 
 impl WindowAreas {
@@ -1189,6 +1194,42 @@ impl Layout {
         self.windows.iter().find(|w| w.window == window)
     }
 
+    /// Whether an application window's area is folded
+    /// ([`WindowAreas::folded`]).
+    pub fn window_folded(&self, window: &str, area: Area) -> bool {
+        self.window_areas(window)
+            .is_some_and(|w| w.folded.contains(&area))
+    }
+
+    /// Folds an application window's area (`true`) or unfolds it; a
+    /// window without areas has nothing to fold. `false` when nothing
+    /// changed.
+    ///
+    /// ```
+    /// use egui_pop_model::ids::PanelId;
+    /// use egui_pop_model::layout::Layout;
+    /// use egui_pop_model::panels::Area;
+    ///
+    /// let outline = PanelId::from_static("app.outline");
+    /// let mut layout = Layout::default();
+    /// layout.place_in_window(&outline, "library", Area::StartSide);
+    /// assert!(layout.fold_in_window("library", Area::StartSide, true));
+    /// assert!(layout.window_folded("library", Area::StartSide));
+    /// assert!(layout.shows(&outline));
+    /// ```
+    pub fn fold_in_window(&mut self, window: &str, area: Area, folded: bool) -> bool {
+        let Some(w) = self.windows.iter_mut().find(|w| w.window == window) else {
+            return false;
+        };
+        let was = w.folded.contains(&area);
+        w.folded.retain(|a| *a != area);
+        if folded {
+            w.folded.push(area);
+            w.folded.sort();
+        }
+        was != folded
+    }
+
     /// The application window (other than the main one) a panel is docked
     /// in, and its area there.
     pub fn window_place(&self, panel: &PanelId) -> Option<(&str, Area)> {
@@ -1212,6 +1253,7 @@ impl Layout {
                 self.windows.push(WindowAreas {
                     window: window.to_string(),
                     areas: Vec::new(),
+                    folded: Vec::new(),
                 });
                 self.windows.len() - 1
             }
@@ -1233,11 +1275,16 @@ impl Layout {
     /// split, moved between its areas); empty areas are dropped, and the
     /// window with them when it has none left.
     pub fn set_window_areas(&mut self, window: &str, areas: Vec<(Area, Node)>) {
+        let folded = self
+            .window_areas(window)
+            .map(|w| w.folded.clone())
+            .unwrap_or_default();
         self.windows.retain(|w| w.window != window);
         if !areas.is_empty() {
             self.windows.push(WindowAreas {
                 window: window.to_string(),
                 areas,
+                folded,
             });
             self.windows.sort_by(|a, b| a.window.cmp(&b.window));
         }
@@ -2139,6 +2186,7 @@ impl Layout {
                 windows.push(WindowAreas {
                     window: w.window,
                     areas: kept_areas,
+                    folded: w.folded,
                 });
             }
         }

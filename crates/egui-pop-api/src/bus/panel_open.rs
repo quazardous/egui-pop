@@ -190,9 +190,41 @@ impl Point for PanelHome {
     type Value = Option<String>;
 }
 
+/// Which area a panel opening goes to, asked of the application
+/// ([`PanelHomeArea`]): the panel and the window it opens in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PanelHomeAreaAsk {
+    /// The panel's id.
+    pub panel: String,
+    /// The window it opens in, by id (`main` for the main window): the
+    /// one `pop.panel.home` answered, else the one it is asked from.
+    pub window: String,
+}
+
+/// The area a panel opening docks in (`pop.panel.home_area`), the
+/// application's choice over the panel's declared area: asked after
+/// [`PanelHome`], so an application answering a window there may answer
+/// its area here. `None` while no listener picks one: the declared area.
+/// Used where the declared area would be (a panel back to its last place
+/// stays there; an area named by the ask wins); an area the panel's rules
+/// refuse is passed over. egui-pop has no listener of its own.
+#[derive(Debug)]
+pub struct PanelHomeArea;
+impl Point for PanelHomeArea {
+    const KIND: PointKind = PointKind::Alter;
+    const ID: PointId = PointId::new("pop.panel.home_area");
+    type Input = PanelHomeAreaAsk;
+    type Value = Option<Area>;
+}
+
 /// The panel opening points, in the order [`super::order_dump`] prints
 /// them.
-pub const PANEL_OPEN_POINTS: [&str; 2] = [PanelOpen::ID.as_str(), PanelHome::ID.as_str()];
+pub const PANEL_OPEN_POINTS: [&str; 3] = [
+    PanelOpen::ID.as_str(),
+    PanelHome::ID.as_str(),
+    PanelHomeArea::ID.as_str(),
+];
 
 /// The workbench's listener of `pop.panel.open`: opens the panel through
 /// the `workbench.show` step.
@@ -239,9 +271,18 @@ pub(super) fn install(kernel: &dyn Bus) {
                 },
                 None,
             );
+            let area = super::emit_with::<PanelHomeArea>(
+                &app,
+                PanelHomeAreaAsk {
+                    panel: panel.to_string(),
+                    window: home.clone().unwrap_or_else(|| origin.clone()),
+                },
+                None,
+            );
             let from = crate::workbench::window_areas::OpenFrom {
                 origin: Some(origin),
                 home,
+                area,
             };
             match app.change_workbench_from(change, Some(from)) {
                 Some(Outcome::Done(Ok(out))) => {
