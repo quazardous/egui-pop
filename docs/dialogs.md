@@ -47,7 +47,9 @@ assert_eq!(d.len(), 2);
 ```
 
 - **Kinds** (`Dialog`): `Confirm` (a question before an action), `Form`
-  (fields typed by value descriptors; a path field has Browse), `Choose`
+  (fields typed by value descriptors; a path field has Browse; a
+  `Descriptor::note` is a read-only line, what the command will also do,
+  with no value answered), `Choose`
   (options under a filter field, each answering a value of its own),
   `Info` (a notice, or `Info::error` with its details shown), `Custom` (a
   body of the application's, `Dialogs::open_custom`).

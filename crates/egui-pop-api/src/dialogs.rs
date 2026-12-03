@@ -1649,7 +1649,8 @@ fn target(open: &Open, answer: &Answer) -> Result<Option<(CommandId, Json)>, Str
                 Json::Object(m) => m.clone(),
                 _ => Map::new(),
             };
-            for field in &f.fields {
+            // A note answers nothing.
+            for field in f.fields.iter().filter(|x| !x.descriptor.note) {
                 let v = match values.get(&field.key) {
                     Some(j) => Value::from_json(field.descriptor.ty, j)
                         .map_err(|e| format!("`{}`: {e}", field.key))?,
@@ -2343,6 +2344,7 @@ fn custom_body(
 fn values_of(fields: &[Field]) -> Map<String, Json> {
     fields
         .iter()
+        .filter(|f| !f.descriptor.note)
         .map(|f| (f.key.clone(), f.value.to_json()))
         .collect()
 }
@@ -2513,6 +2515,13 @@ fn body(ui: &mut Ui, app: &AppHandle, o: &mut Open, header: Header<'_>) -> Optio
                 .spacing([t.space.m, t.space.s])
                 .show(ui, |ui| {
                     for (n, field) in f.fields.iter_mut().enumerate() {
+                        // A note: its words, nothing to edit.
+                        if field.descriptor.note {
+                            ui.label("");
+                            ui.weak(&field.descriptor.label);
+                            ui.end_row();
+                            continue;
+                        }
                         let label = ui.label(&field.descriptor.label);
                         let r = edit_field(ui, field, browse, &f.command, label.id);
                         if first && n == 0 {

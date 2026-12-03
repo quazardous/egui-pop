@@ -27,7 +27,7 @@ use serde_json::{Map, Value as Json};
 
 use super::hooks::{Hooks, Problem, Values};
 use super::{
-    Confirmation, Field, Group, Item, Meta, Section, SectionBuilder, Tone, bad_clauses,
+    Confirmation, Field, FieldKind, Group, Item, Meta, Section, SectionBuilder, Tone, bad_clauses,
     form_context, holds, template, unknown_node,
 };
 use crate::diagnostics::Diagnostics;
@@ -594,6 +594,8 @@ impl Flow {
                 let rows = s
                     .shown_fields(&cx)
                     .into_iter()
+                    // A note asks nothing: the summary lists answers.
+                    .filter(|f| f.kind != Some(FieldKind::Note))
                     .filter_map(|f| {
                         f.draft_key()
                             .map(|k| (f, self.values.get(k).cloned().unwrap_or(Json::Null)))

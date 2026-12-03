@@ -94,7 +94,8 @@ impl Plugin for Trip {
                             field("nights", "Nights", FieldKind::Number)
                                 .range(1.0, 30.0)
                                 .default_value(json!(2)),
-                        );
+                        )
+                        .field(Field::note("trip", "board", "Breakfast is included."));
                     })
                     .validate("trip.long")
                     .step("room", "Room", |s| {
@@ -407,4 +408,50 @@ fn finish_is_clicked_with_a_toast_shown() {
     let booked = booked.lock().unwrap();
     assert_eq!(booked.len(), 1, "the click booked the trip");
     assert_eq!(booked[0]["to"], "Lyon");
+}
+
+/// A note field: a read-only line with its draft value's words, which the
+/// host sets again while the wizard is open; left out of the summary and
+/// of the command's arguments.
+#[test]
+fn a_note_shows_its_draft_value_read_only() {
+    let booked = Booked::default();
+    let mut h = harness(&booked);
+    run(&mut h, &CMD_WIZARD_OPEN, json!({ "id": "trip" })).unwrap();
+    run(
+        &mut h,
+        &CMD_WIZARD_SET,
+        json!({ "values": { "city": "Oslo" } }),
+    )
+    .unwrap();
+    let s = run(&mut h, &CMD_WIZARD_NEXT, json!({})).unwrap();
+    assert_eq!(s["step"], "nights");
+    assert_eq!(s["values"]["board"], "Breakfast is included.");
+    h.get_by_role_and_label(Role::Label, "Breakfast is included.");
+    assert_eq!(
+        h.query_all_by_role_and_label(Role::TextInput, "Breakfast is included.")
+            .count(),
+        0,
+        "nothing to type in"
+    );
+    egui_pop_test::assert_all_named(&h);
+    // Filled from the draft: the host sets its words.
+    run(
+        &mut h,
+        &CMD_WIZARD_SET,
+        json!({ "key": "board", "value": "Breakfast and dinner are included." }),
+    )
+    .unwrap();
+    h.get_by_role_and_label(Role::Label, "Breakfast and dinner are included.");
+    assert!(h.query_by_label("Breakfast is included.").is_none());
+    run(&mut h, &CMD_WIZARD_GO, json!({ "step": "summary" })).unwrap();
+    assert!(
+        h.query_by_label_contains("Breakfast").is_none(),
+        "the summary lists answers, not notes"
+    );
+    run(&mut h, &CMD_WIZARD_FINISH, json!({})).unwrap();
+    h.run();
+    let booked = booked.lock().unwrap();
+    assert_eq!(booked[0]["to"], "Oslo");
+    assert!(booked[0].get("board").is_none(), "{}", booked[0]);
 }

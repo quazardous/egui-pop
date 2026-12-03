@@ -279,8 +279,9 @@ macro_rules! clauses {
 
 clauses!(Field, Action, Status, Callout, Records, RowField);
 
-/// The ten field kinds. The list is closed: a new one is a decision in
-/// the design note, not in a plugin.
+/// The eleven field kinds. The list is closed: a new one is a decision in
+/// the design note, not in a plugin. All but [`FieldKind::Note`] take
+/// input; a note is a read-only line ([`Field::note`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FieldKind {
@@ -294,10 +295,14 @@ pub enum FieldKind {
     List,
     Colour,
     Keys,
+    /// A read-only line of text, with its icon when its meta has one:
+    /// what the form will also do, a count, a reminder. Its text is its
+    /// draft value, so the host can fill it ([`Field::note_text`]).
+    Note,
 }
 
 impl FieldKind {
-    pub const ALL: [FieldKind; 10] = [
+    pub const ALL: [FieldKind; 11] = [
         FieldKind::Toggle,
         FieldKind::Number,
         FieldKind::Choice,
@@ -308,6 +313,7 @@ impl FieldKind {
         FieldKind::List,
         FieldKind::Colour,
         FieldKind::Keys,
+        FieldKind::Note,
     ];
 
     /// The kind a descriptor's type renders as.
@@ -597,6 +603,35 @@ impl Field {
     }
 
     /// A draft field that may not be left empty.
+    /// A read-only line of a task's draft ([`FieldKind::Note`]): `text`
+    /// is its draft's starting value, which the host may set again
+    /// (a count read once the form is open); an empty value shows the
+    /// title.
+    pub fn note(task: &str, key: &str, text: &str) -> Field {
+        Field::draft(task, key, "", FieldKind::Note).default_value(Json::String(text.into()))
+    }
+
+    /// With an icon by registry name (a note draws it before its words).
+    pub fn icon(mut self, name: &str) -> Field {
+        self.meta.icon = Some(name.into());
+        self
+    }
+
+    /// A note's words for its draft value: the value written out when
+    /// it says something, else its title.
+    pub fn note_text(&self, value: &Json) -> String {
+        let text = match value {
+            Json::Null => String::new(),
+            Json::String(s) => s.trim().to_string(),
+            other => cell_text(other),
+        };
+        if text.is_empty() {
+            self.meta.title.clone()
+        } else {
+            text
+        }
+    }
+
     pub fn required(mut self) -> Field {
         self.input.required = true;
         self
@@ -2613,8 +2648,8 @@ mod tests {
     }
 
     #[test]
-    fn there_are_ten_field_kinds() {
-        assert_eq!(FieldKind::ALL.len(), 10);
+    fn there_are_eleven_field_kinds() {
+        assert_eq!(FieldKind::ALL.len(), 11);
         let names: Vec<String> = FieldKind::ALL
             .iter()
             .map(|k| {
@@ -2626,6 +2661,24 @@ mod tests {
             })
             .collect();
         assert!(names.contains(&"long-text".to_string()));
+        assert!(names.contains(&"note".to_string()));
+    }
+
+    #[test]
+    fn a_note_reads_its_draft_value_else_its_title() {
+        let f = Field::note("rename", "also", "Also updates 2 templates");
+        assert_eq!(f.kind, Some(FieldKind::Note));
+        assert_eq!(f.draft_key(), Some("also"));
+        assert_eq!(f.input.default, json!("Also updates 2 templates"));
+        assert_eq!(
+            f.note_text(&json!("Also updates 1 smart album")),
+            "Also updates 1 smart album"
+        );
+        assert_eq!(f.note_text(&json!(3)), "3");
+        assert_eq!(f.note_text(&Json::Null), "");
+        let titled = Field::draft("t", "k", "Nothing else changes", FieldKind::Note);
+        assert_eq!(titled.note_text(&json!("  ")), "Nothing else changes");
+        assert_eq!(f.check(&Json::Null), None, "a note is never required");
     }
 
     #[test]
