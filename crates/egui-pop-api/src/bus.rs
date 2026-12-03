@@ -216,7 +216,9 @@ pub use owners::OWNER_GONE;
 pub(crate) mod panel_describe;
 pub use panel_describe::{PANEL_DESCRIBE, PANEL_DESCRIBE_POINTS, PanelDescribe, PanelDescription};
 pub(crate) mod panel_open;
-pub use panel_open::{OpenPlace, PANEL_OPEN, PANEL_OPEN_POINTS, PanelOpen, PanelOpenAsk};
+pub use panel_open::{
+    OpenPlace, PANEL_OPEN, PANEL_OPEN_POINTS, PanelHome, PanelHomeAsk, PanelOpen, PanelOpenAsk,
+};
 pub(crate) mod panel_retitle;
 pub use panel_retitle::{PANEL_RETITLE, PANEL_RETITLE_POINTS, PanelRetitle, PanelRetitleAsk};
 pub(crate) mod panel_state;
@@ -676,7 +678,7 @@ pub const PLUGIN_POINTS: [&str; 2] = [PluginConnect::ID.as_str(), PluginDisconne
 /// settings, drag, screen, panel state, layout, panel description and
 /// command, area, panel opening, panel retitling, zen and command
 /// label and notice points.
-pub const POINTS: [&str; 32] = [
+pub const POINTS: [&str; 33] = [
     WindowOpen::ID.as_str(),
     WindowClose::ID.as_str(),
     WindowReparent::ID.as_str(),
@@ -702,6 +704,7 @@ pub const POINTS: [&str; 32] = [
     CommandRun::ID.as_str(),
     UiAreas::ID.as_str(),
     PanelOpen::ID.as_str(),
+    PanelHome::ID.as_str(),
     PanelRetitle::ID.as_str(),
     ZenPanel::ID.as_str(),
     CommandLabel::ID.as_str(),
@@ -773,6 +776,9 @@ pub const CONTRACT: &[PointDecl] = &[
     .fail_closed(),
     PointDecl::of::<PanelOpen>(
         "A panel is asked open, whoever asks (a menu, a tab bar's \"+\", a group's menu, its toggle command, an agent): `last` puts it back where it was when it closed (that place gone, in the focused panel's tab group when its areas allow it, else its declared area), `here` in the tab group holding `group` (else the focused panel's), an area's name docks it there; the workbench runs the `workbench.show` step, which a plugin may veto; asked on the interface's thread.",
+    ),
+    PointDecl::of::<PanelHome>(
+        "A panel opening asks the application where it goes, by the window it is asked from: the application answers with a window's id (a panel's home window); none, or a window not shown, and rule A places it (its last place while that window is shown, else the window it was asked from, in its own area); asked on the interface's thread.",
     ),
     PointDecl::of::<PanelRetitle>(
         "An open instance `<kind>#<n>` of a panel declared with several is asked retitled: its title is kept in the layout's instance entry (saved and restored with it) and read by its tab, the panel menu, the View menu and accessibility; `title: null` gives the generated title back; the panel declared, a panel declared once or an instance not open is refused with the reason; `panel.instance.retitled` follows a change; asked on the interface's thread.",

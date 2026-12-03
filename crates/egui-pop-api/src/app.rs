@@ -3342,11 +3342,32 @@ impl AppHandle {
     /// <div class="warning">Experimental: may change in any release
     /// (docs/stability.md).</div>
     pub fn change_workbench(&self, change: crate::workbench::Change) -> Option<Outcome> {
+        self.change_workbench_from(change, None)
+    }
+
+    /// [`AppHandle::change_workbench`], asked from a window (`origin`) and
+    /// sent to the window the application chose (`home`), both in the
+    /// step's arguments: a panel opening goes there (rule A,
+    /// [`crate::workbench::window_areas`]). Without them, the window the
+    /// change is asked in.
+    pub(crate) fn change_workbench_from(
+        &self,
+        change: crate::workbench::Change,
+        from: Option<crate::workbench::window_areas::OpenFrom>,
+    ) -> Option<Outcome> {
         if self.0.drawing_areas.get() {
             self.push_request(Request::Workbench(change));
             return None;
         }
-        let (step, args) = change.step();
+        let (step, mut args) = change.step();
+        if let Some(from) = from {
+            if let Some(origin) = from.origin {
+                args["origin"] = Json::String(origin);
+            }
+            if let Some(home) = from.home {
+                args["home"] = Json::String(home);
+            }
+        }
         let id = step.clone();
         let focused = self.focused_panel();
         let instances = crate::workbench::instances::open_ids(self);
@@ -3369,10 +3390,20 @@ impl AppHandle {
             // Which panels may float, as the user's setting says now.
             let scope = crate::workbench::float_scope(app);
             app.workbench_mut().float_scope = scope;
+            // Where it was asked from, and the windows shown now: where a
+            // panel opening may go.
+            let from = crate::workbench::window_areas::OpenFrom::of(app, args);
+            let shown = app.shown_window_ids();
+            {
+                let mut wb = app.workbench_mut();
+                wb.open_from = Some(from);
+                wb.open_windows = shown;
+            }
             let done = match crate::bus::panels::ask(app, &c) {
                 Some(done) => done,
                 None => app.workbench_mut().apply(&c),
             };
+            app.workbench_mut().open_from = None;
             app.sync_panel_windows(&before);
             done
         });

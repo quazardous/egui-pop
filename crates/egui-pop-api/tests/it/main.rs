@@ -125,6 +125,7 @@ mod window_places;
 mod window_scope;
 mod window_size_loop;
 mod window_wake;
+mod window_workbench;
 mod windows;
 mod workbench;
 mod zen;

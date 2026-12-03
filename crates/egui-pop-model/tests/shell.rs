@@ -626,6 +626,7 @@ fn a_panel_found_where_it_may_not_be_goes_back_to_its_default_area() {
         docked_groups: vec![],
         closed: Default::default(),
         instances: vec![],
+        windows: vec![],
     };
     let (fixed, notes) = saved.repair(&p, &[]);
     assert_eq!(
@@ -659,7 +660,7 @@ fn a_version_1_layout_is_migrated_to_start_and_end_areas() {
     let v0 = v1.replace("\"version\": 1,", "");
     assert_eq!(Layout::from_json(&v0).unwrap(), layout);
     let saved: Value = serde_json::from_str(&layout.to_json()).unwrap();
-    assert_eq!(saved["version"], json!(2));
+    assert_eq!(saved["version"], json!(3));
     assert_eq!(saved["kind"], json!("layout"));
     assert!(
         Layout::from_json(r#"{"version": 7, "areas": []}"#)
