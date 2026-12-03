@@ -51,14 +51,13 @@ fn multi() -> MultiWindow {
 }
 
 fn multi_with(layout: Layout) -> MultiWindow {
-    let m = MultiWindow::new(|ctx| {
+    MultiWindow::new(|ctx| {
         let mut b = App::builder().plugin(Demo);
         if layout != Layout::default() {
             b = b.layout(layout);
         }
         b.build(ctx).unwrap()
-    });
-    m
+    })
 }
 
 /// Opens window `id` and draws a pass of it; its viewport.
