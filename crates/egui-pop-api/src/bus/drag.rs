@@ -988,8 +988,9 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
     }
 }
 
-/// What a window last painted of a drag ([`shown`]): its ghost, and the
-/// verdict of the target it hovered (its id), for tests and agents.
+/// What a window last painted of a drag ([`shown`]): its ghost, the
+/// verdict of the target it hovered (its id) and its hint, for tests and
+/// agents.
 ///
 /// <div class="warning">Experimental: may change in any release
 /// (docs/stability.md).</div>
@@ -999,6 +1000,9 @@ pub struct GhostShown {
     pub ghost: Ghost,
     pub verdict: Option<Verdict>,
     pub target: Option<String>,
+    /// What its tooltip says, or will once the pause is over: the
+    /// refusal's reason, or the title of what a drop would do.
+    pub hint: Option<String>,
 }
 
 /// The ghost the window being drawn (`ctx`'s viewport) showed at the end
@@ -1043,6 +1047,10 @@ impl Shown {
                     ghost: self.ghost.clone(),
                     verdict,
                     target: self.over.as_ref().map(|t| t.id.clone()),
+                    hint: self
+                        .over
+                        .as_ref()
+                        .and_then(|t| t.refusal.clone().or_else(|| t.title.clone())),
                 }),
             );
         });
