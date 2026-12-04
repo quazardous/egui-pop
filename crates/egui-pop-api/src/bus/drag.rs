@@ -1144,7 +1144,7 @@ pub fn paint_ghost(
             let icon_side = h - data.padding_x;
             let w = data.padding_x * 3.0 + icon_side + galley.size().x;
             let rect = Rect::from_min_size(origin, Vec2::new(w, h));
-            let style = kit.drag_ghost.style(State::REST).clone();
+            let style = *kit.drag_ghost.style(State::REST);
             kit.drag_ghost.paint(
                 &cx,
                 &Part {
