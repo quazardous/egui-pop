@@ -536,7 +536,7 @@ fn a_tab_moved_to_another_window_keeps_its_place_after_a_reload() {
 /// Watches the `workbench.move` steps: keeps each one's arguments, and
 /// vetoes the outline's moves when asked to.
 struct Watch {
-    veto: bool,
+    veto: Option<PanelId>,
     moves: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
@@ -546,10 +546,10 @@ impl Plugin for Watch {
     }
 
     fn connect(&mut self, ctx: &mut Ctx<'_>) -> Result<(), PluginError> {
-        let (veto, moves) = (self.veto, self.moves.clone());
+        let (veto, moves) = (self.veto.clone(), self.moves.clone());
         ctx.before(STEP_MOVE, move |_, args| {
             moves.lock().unwrap().push(args.clone());
-            if veto && args["panel"] == OUTLINE.as_str() {
+            if veto.as_ref().is_some_and(|p| args["panel"] == p.as_str()) {
                 Before::Veto("the outline stays".into())
             } else {
                 Before::Go
@@ -561,6 +561,16 @@ impl Plugin for Watch {
 
 /// The demo's panels, with the moves watched (and the outline's vetoed).
 fn watched(veto: bool) -> (MultiWindow, Arc<Mutex<Vec<serde_json::Value>>>) {
+    watching(veto.then_some(OUTLINE))
+}
+
+/// The demo's panels, with the moves watched (and the notices' vetoed).
+fn watched_notices(veto: bool) -> (MultiWindow, Arc<Mutex<Vec<serde_json::Value>>>) {
+    watching(veto.then_some(NOTICES))
+}
+
+/// The demo's panels, with the moves watched (and `veto`'s vetoed).
+fn watching(veto: Option<PanelId>) -> (MultiWindow, Arc<Mutex<Vec<serde_json::Value>>>) {
     let moves = Arc::new(Mutex::new(Vec::new()));
     let seen = moves.clone();
     let m = MultiWindow::new(move |ctx| {
@@ -660,4 +670,94 @@ fn a_move_between_one_windows_areas_is_one_move_step() {
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(place(&m, &OUTLINE), at("b", Area::Bottom));
     assert_eq!(place(&m, &NOTICES), at("b", Area::Bottom));
+}
+
+/// The notices detached into a window of their own, and window B with the
+/// outline on its end side, both drawn; the notices' window's viewport
+/// and B's.
+fn detached_and_b(m: &mut MultiWindow) -> (ViewportId, ViewportId) {
+    let vb = open_window(m, "b");
+    m.app().open_panel(ask(&OUTLINE).origin("b")).unwrap();
+    m.app()
+        .open_panel(ask(&NOTICES).origin(WindowId::MAIN))
+        .unwrap();
+    m.root_pass();
+    assert!(m.app().detach_panel(&NOTICES).unwrap().ok());
+    for _ in 0..2 {
+        m.root_pass();
+        m.window_pass(vb);
+    }
+    let vn = egui_pop_api::workbench::window_id(&NOTICES);
+    assert!(m.shown_immediate().contains(&vn), "the notices' window");
+    (vn, vb)
+}
+
+/// Drags the notices' tab out of their window (the button held, the
+/// pointer past its edge), lets it go there, and the system gives the
+/// pointer to window B over its outline (where window positions are
+/// hidden, as on Wayland).
+fn drag_notices_into_b(m: &mut MultiWindow, vn: ViewportId, vb: ViewportId) {
+    let (tab, _) = m
+        .node(vn, "Notices")
+        .unwrap_or_else(|| panic!("the notices' tab: {:?}", m.names(vn)));
+    let (body, _) = m.node(vb, "outline body").expect("the outline in B");
+    let from = tab.center();
+    let to = egui::pos2(from.x + 900.0, from.y);
+    let root = |m: &mut MultiWindow, e: egui::Event| {
+        m.queue(vn, e);
+        m.root_pass();
+    };
+    root(m, egui::Event::PointerMoved(from));
+    root(m, button(from, true));
+    for i in 1..=8 {
+        let at = from + (to - from) * (i as f32 / 8.0);
+        root(m, egui::Event::PointerMoved(at));
+        m.window_pass(vb);
+    }
+    root(m, button(to, false));
+    root(m, egui::Event::PointerGone);
+    m.queue(vb, egui::Event::PointerMoved(body.center()));
+    for _ in 0..4 {
+        m.window_pass(vb);
+        m.root_pass();
+    }
+}
+
+#[test]
+fn a_plugin_vetoes_a_tab_dropped_from_a_detached_window_into_a_windows_area() {
+    let (mut m, moves) = watched_notices(true);
+    m.hide_positions();
+    let (vn, vb) = detached_and_b(&mut m);
+    moves.lock().unwrap().clear();
+    drag_notices_into_b(&mut m, vn, vb);
+    let asked = moves.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["window"], "b");
+    assert_eq!(asked[0]["area"], "end_side");
+    // Back in its own window, not in B.
+    let layout = m.app().layout();
+    assert_eq!(
+        layout.window_of(&NOTICES).map(|w| w.panel.clone()),
+        Some(NOTICES)
+    );
+    assert_eq!(layout.window_place(&NOTICES), None);
+    drop(layout);
+    m.window_pass(vb);
+    assert!(!m.names(vb).iter().any(|n| n == "Notices"));
+}
+
+#[test]
+fn a_tab_dropped_from_a_detached_window_into_a_windows_area_is_one_move_step() {
+    let (mut m, moves) = watched_notices(false);
+    m.hide_positions();
+    let (vn, vb) = detached_and_b(&mut m);
+    moves.lock().unwrap().clear();
+    drag_notices_into_b(&mut m, vn, vb);
+    let asked = moves.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(place(&m, &NOTICES), at("b", Area::EndSide));
+    assert!(m.app().layout().window_of(&NOTICES).is_none());
+    m.window_pass(vb);
+    m.window_pass(vb);
+    assert!(m.names(vb).iter().any(|n| n == "Notices"));
 }

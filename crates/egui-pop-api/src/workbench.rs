@@ -1579,11 +1579,13 @@ struct WindowAsk {
 }
 
 /// Where a panel is in the space: an area's dock (or its bare target),
-/// or a detached window's dock.
+/// a detached window's dock, or an application window's area (the
+/// window's id, the area).
 #[derive(Clone, Debug, PartialEq)]
 enum Home {
     Area(Area),
     Window(PanelId),
+    InWindow(String, Area),
 }
 
 /// The space's drag in progress, as the workbench follows it.
@@ -1596,6 +1598,8 @@ struct Cross {
     /// The areas and the detached windows before the drag.
     areas: Vec<(Area, Node)>,
     windows: Vec<Auxiliary>,
+    /// The application windows' areas before the drag.
+    in_windows: Vec<egui_pop_model::layout::WindowAreas>,
     /// Where each dragged panel was.
     homes: Vec<Home>,
 }
@@ -3709,6 +3713,7 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
             source,
             areas: wb.layout.areas.clone(),
             windows: wb.layout.auxiliary.clone(),
+            in_windows: wb.layout.windows.clone(),
             homes,
         };
         wb.cross = Some(cross);
@@ -3724,7 +3729,8 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
     let crossed = moved
         && match (&was, &to) {
             (Some(Home::Window(a)), Some(Home::Window(b))) => a != b,
-            (Some(Home::Window(_)), Some(Home::Area(_))) | (_, Some(Home::Window(_))) => was != to,
+            (Some(Home::Window(_)), Some(Home::Area(_) | Home::InWindow(..)))
+            | (_, Some(Home::Window(_))) => was != to,
             _ => false,
         };
     if !crossed {
@@ -3763,6 +3769,7 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
     }
     // Put back as it was: the step moves it.
     wb.layout.areas = cross.areas.clone();
+    wb.layout.windows = cross.in_windows.clone();
     for a in &mut wb.layout.auxiliary {
         if let Some(before) = cross.windows.iter().find(|b| b.panel == a.panel) {
             a.tabs.clone_from(&before.tabs);
@@ -3783,6 +3790,9 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
             join_dropped(app, &cross.dragged, &window);
         }
         Some(Home::Area(area)) => drop_into_area(app, ctx, &cross.dragged, area),
+        Some(Home::InWindow(window, area)) => {
+            drop_into_window_area(app, ctx, &cross.dragged, &window, area);
+        }
         None => {}
     }
     ctx.request_repaint();
@@ -3812,6 +3822,48 @@ fn drop_into_area(app: &AppHandle, ctx: &egui::Context, dragged: &Dragged, area:
     }
     for panel in dragged.panels() {
         let out = app.change_workbench(Change::Move(panel.clone(), area));
+        if let Some(Outcome::Done(Err(e))) = &out {
+            app.workbench_refused(&format!("move {panel}"), e);
+            break;
+        }
+        if matches!(out, Some(Outcome::Vetoed { .. })) {
+            break;
+        }
+    }
+}
+
+/// A tab or a group from a detached window let go over an application
+/// window's area: each of its panels' `workbench.move` with the window
+/// (the first refused or vetoed stops it), said as dropped on
+/// `workbench.area.<area>` of that window; refused with the area's reason
+/// where the area keeps it out.
+fn drop_into_window_area(
+    app: &AppHandle,
+    ctx: &egui::Context,
+    dragged: &Dragged,
+    window: &str,
+    area: Area,
+) {
+    let target = format!("workbench.area.{}", area_name(area));
+    let why = {
+        let wb = app.workbench_mut();
+        let specs: Vec<PanelSpec> = (dragged.panels().iter())
+            .filter_map(|p| wb.spec(p).cloned())
+            .collect();
+        specs.iter().find_map(|spec| {
+            let title = strings::panel_title(ctx, spec.id.as_str(), &spec.title);
+            refusal(ctx, spec, &title, area)
+                .or_else(|| spec.refuses(&crate::mounts::panel_host(Place::Area(area))))
+        })
+    };
+    drag::taken::<Dragged>(ctx, window, &target, why.clone());
+    if let Some(why) = why {
+        app.workbench_refused(&format!("move {}", dragged.lead()), &why);
+        return;
+    }
+    for panel in dragged.panels() {
+        let change = Change::MoveInWindow(panel.clone(), window.to_owned(), area);
+        let out = app.change_workbench(change);
         if let Some(Outcome::Done(Err(e))) = &out {
             app.workbench_refused(&format!("move {panel}"), e);
             break;
@@ -4145,7 +4197,10 @@ fn homes(space: &DockSpace<PanelId>) -> HashMap<PanelId, Home> {
                 .and_then(|p| PanelId::new(p).ok())
             {
                 Some(window) => Home::Window(window),
-                None => continue,
+                None => match window_areas::dock_place(name) {
+                    Some((window, area)) => Home::InWindow(window.to_owned(), area),
+                    None => continue,
+                },
             },
         };
         out.insert(panel.clone(), home);
