@@ -6342,6 +6342,18 @@ fn the_notices_page_shows_the_bell_and_the_panel() {
     assert!(y("Catalogue re-indexed") < y("cloudy is offline"));
 }
 
+/// The drag ghosts, from the kit: a photo's thumbnail alone, a stack
+/// of several with their count, objects by their icon and name, each
+/// with the verdict of the target it would hover.
+#[test]
+fn the_drag_ghosts_page_shows_photos_and_objects_with_their_verdicts() {
+    let mut h = harness(options("pop-dark", Density::Comfortable, "drag-ghosts"));
+    h.run();
+    h.get_by_label("Photos");
+    h.get_by_label("Objects");
+    h.page_shot("drag-ghosts-pop-dark");
+}
+
 #[test]
 fn the_notes_page_shows_every_severity_wrapped_and_copyable() {
     let mut h = harness(options("pop-dark", Density::Comfortable, "notes"));

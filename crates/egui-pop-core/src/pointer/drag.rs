@@ -204,6 +204,29 @@ impl Drop for DragCursorFor<'_> {
     }
 }
 
+/// Whether a drag's ghost goes under the pointer: the application API's
+/// drag session says so when its source gave it one, and a view that
+/// would show how many items it carries beside the pointer leaves that
+/// to the ghost.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+pub fn ghost_shown(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(ghost_id()).unwrap_or(false))
+}
+
+/// Says whether a drag's ghost goes under the pointer ([`ghost_shown`]).
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+pub fn set_ghost_shown(ctx: &Context, shown: bool) {
+    ctx.data_mut(|d| d.insert_temp(ghost_id(), shown));
+}
+
+fn ghost_id() -> egui::Id {
+    egui::Id::unique("egui_pop.drag.ghost_shown")
+}
+
 /// Shows the drag cursor of `kind` this pass: for a drag a widget
 /// follows itself (a state of its own rather than one response).
 pub fn hold_drag_cursor(ctx: &Context, kind: DragKind) {

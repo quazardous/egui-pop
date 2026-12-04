@@ -694,6 +694,16 @@ A tab dragged over a detached panel's window: its drop frame where the window se
   </tr>
 </table>
 
+### Drag ghosts
+
+The ghost a drag carries under the pointer, from the kit: a photo's thumbnail alone, a stack of several with their count, objects by their icon and name, each with the verdict of the target it would hover (add, move, copy, tag, link, or refused).
+
+<table>
+  <tr>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/drag-ghosts-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/drag-ghosts-pop-dark.png" width="200" alt="drag-ghosts-pop-dark"></a><br>drag-ghosts-pop-dark</td>
+  </tr>
+</table>
+
 ### A panel's state
 
 A panel whose content is not current (`pop.panel.state`, [the workbench](workbench.md#a-panels-state)): updating, dimmed with the busy mark on its corner and its tab once the delay passed; failed, with the failed mark.

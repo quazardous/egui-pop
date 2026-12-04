@@ -200,9 +200,14 @@ pub(crate) fn height(ui: &Ui) -> f32 {
 /// focus as a whole.
 pub(crate) const ROW_SENSE: Sense = Sense::CLICK.union(Sense::DRAG);
 
-/// How many items a drag out of a view carries, beside the pointer.
+/// How many items a drag out of a view carries, beside the pointer;
+/// nothing when the drag's ghost shows it
+/// (`egui_pop_core::pointer::ghost_shown`).
 pub(crate) fn carry_count(ui: &Ui, count: usize) {
     let ctx = ui.ctx();
+    if egui_pop_core::pointer::ghost_shown(ctx) {
+        return;
+    }
     let Some(at) = ctx.pointer_latest_pos() else {
         return;
     };

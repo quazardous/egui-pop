@@ -1,0 +1,6 @@
+$description: "The `drop-target` component of the default kit (docs/kit.md), layered into pop-dark."
+drop-target:
+  $description: "The outline of the drop target a drag hovers (`egui_pop_api::bus::drag::target`): at rest where it takes the drag, `disabled` where it refuses it. Based on `tree-drop-marker`."
+  based-on:
+    $type: "string"
+    $value: "tree-drop-marker"

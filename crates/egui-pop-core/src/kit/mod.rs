@@ -868,6 +868,20 @@ components! {
     /// The line between two panels of a dock (`width` thick): `hover`,
     /// `active` while dragged, `focus` with the keyboard.
     dock_separator: "dock-separator" => "plain",
+    /// What a drag carries under the pointer (`bus::drag::Ghost` in the
+    /// application API): the frame of the first item's thumbnail, with
+    /// `offset` edges behind it when more go, or an object's chip (its
+    /// icon and name in `text`); `width` the thumbnail's longest side,
+    /// `height` a chip's, painted at `opacity`.
+    drag_ghost: "drag-ghost" => "box",
+    /// How many items a drag carries, a badge on its ghost's corner.
+    drag_ghost_count: "drag-ghost-count" => "pill",
+    /// What a drop would do, a symbol on the ghost's other corner (in
+    /// `text`) while it hovers a target; `disabled` when refused.
+    drag_verdict: "drag-verdict" => "pill",
+    /// The outline of the drop target a drag hovers; `disabled` when it
+    /// refuses the drag.
+    drop_target: "drop-target" => "outline",
     /// The frame around a text or code editor; `focus` while it has the
     /// keyboard.
     editor_frame: "editor-frame" => "card",

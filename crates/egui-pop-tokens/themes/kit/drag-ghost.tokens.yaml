@@ -1,0 +1,42 @@
+$description: "The `drag-ghost` component of the default kit (docs/kit.md), layered into pop-dark."
+drag-ghost:
+  $description: "What a drag carries under the pointer (`egui_pop_api::bus::drag::Ghost`): the frame of the first item's thumbnail, the offset edges behind it when more go, or an object's chip (its icon and name). Drawn at rest, faded, beside the pointer."
+  shape:
+    $type: "string"
+    $value: "box"
+  width:
+    $type: "dimension"
+    $value: {value: 64, unit: "px"}
+    $description: "The thumbnail's longest side."
+  height:
+    $type: "dimension"
+    $value: {value: 24, unit: "px"}
+    $description: "An object chip's height."
+  padding-x:
+    $type: "dimension"
+    $value: "{space.s}"
+    $description: "Between an object chip's icon, its name and its sides."
+  offset:
+    $type: "dimension"
+    $value: {value: 4, unit: "px"}
+    $description: "How far each edge of the stack behind the first thumbnail sits, down and to the right."
+  opacity:
+    $type: "number"
+    $value: 0.85
+    $description: "How opaque the whole ghost is."
+  rest:
+    fill:
+      $type: "color"
+      $value: "{surface.overlay}"
+    border-color:
+      $type: "color"
+      $value: "{border.strong}"
+    border-width:
+      $type: "dimension"
+      $value: {value: 1, unit: "px"}
+    radius:
+      $type: "dimension"
+      $value: {value: 4, unit: "px"}
+    text:
+      $type: "color"
+      $value: "{text.default}"

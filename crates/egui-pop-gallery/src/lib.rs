@@ -40,7 +40,7 @@ use pages::story::PagePlugin;
 pub const TITLE: &str = "egui-pop gallery";
 
 /// The pages, as named on the command line.
-pub const PAGES: [&str; 77] = [
+pub const PAGES: [&str; 78] = [
     "overview",
     "tokens",
     "builtins",
@@ -79,6 +79,7 @@ pub const PAGES: [&str; 77] = [
     "images",
     "grading",
     "cursors",
+    "drag-ghosts",
     "node-graph",
     "graph-file",
     "display",
@@ -399,6 +400,16 @@ pub fn builder(options: &Options) -> AppBuilder {
         .plugin(pages::navigator::NavigatorPage)
         .plugin(pages::grading::GradingPage)
         .plugin(pages::cursors::CursorsPage)
+        .plugin(PagePlugin {
+            plugin: PluginId::from_static("gallery.drag-ghosts"),
+            story: StoryId::from_static("drag-ghosts"),
+            title: "Drag ghosts",
+            description: "What a drag carries under the pointer, from the kit: a photo's thumbnail, a stack of several with their count, an object's icon and name; the target's verdict as a symbol on its corner (add, move, copy, tag, link, or refused).",
+            group: "Components",
+            weight: 76,
+            show: pages::drag_ghosts::show,
+            playground: None,
+        })
         .plugin(pages::node_graph::NodeGraphPage)
         .plugin(pages::graph_file::GraphFilePage)
         .plugin(PagePlugin {

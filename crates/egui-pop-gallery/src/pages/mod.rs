@@ -17,6 +17,7 @@ pub mod debug;
 pub mod dialogs;
 pub mod display;
 pub mod dj;
+pub mod drag_ghosts;
 pub mod editor;
 pub mod editors;
 pub mod faders;
