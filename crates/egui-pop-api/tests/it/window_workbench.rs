@@ -442,3 +442,92 @@ fn f6_cycles_through_a_windows_areas() {
     f6(&mut m, vb, egui::Modifiers::SHIFT);
     assert_eq!(m.app().focused_panel(), Some(NOTICES));
 }
+
+fn send(m: &mut MultiWindow, v: ViewportId, e: egui::Event) {
+    m.queue(v, e);
+    m.window_pass(v);
+}
+
+fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Windows B and C each with a panel in an area: the outline on B's end
+/// side, the notices at C's bottom, both drawn.
+fn b_and_c(m: &mut MultiWindow) -> (ViewportId, ViewportId) {
+    let vb = open_window(m, "b");
+    let vc = open_window(m, "c");
+    m.app().open_panel(ask(&OUTLINE).origin("b")).unwrap();
+    m.app().open_panel(ask(&NOTICES).origin("c")).unwrap();
+    for _ in 0..2 {
+        m.root_pass();
+        m.window_pass(vb);
+        m.window_pass(vc);
+    }
+    (vb, vc)
+}
+
+/// Drags the outline's tab out of window B (the button held, the pointer
+/// past B's edge), lets it go there, and the system gives the pointer to
+/// window C over its notices: C's area takes it (where window positions
+/// are hidden, as on Wayland).
+fn drag_outline_into_c(m: &mut MultiWindow, vb: ViewportId, vc: ViewportId) {
+    let (tab, _) = m.node(vb, "Outline").expect("the outline's tab in B");
+    let from = tab.center();
+    let (body, _) = m.node(vc, "notices body").expect("the notices in C");
+    let to = egui::pos2(from.x + 900.0, from.y);
+    send(m, vb, egui::Event::PointerMoved(from));
+    send(m, vb, button(from, true));
+    for i in 1..=8 {
+        let at = from + (to - from) * (i as f32 / 8.0);
+        send(m, vb, egui::Event::PointerMoved(at));
+        m.window_pass(vc);
+    }
+    send(m, vb, button(to, false));
+    send(m, vb, egui::Event::PointerGone);
+    m.queue(vc, egui::Event::PointerMoved(body.center()));
+    for _ in 0..4 {
+        m.window_pass(vc);
+        m.window_pass(vb);
+        m.root_pass();
+    }
+}
+
+#[test]
+fn a_tab_dragged_from_one_windows_area_lands_in_anothers() {
+    let mut m = multi();
+    m.hide_positions();
+    let (vb, vc) = b_and_c(&mut m);
+    assert_eq!(place(&m, &OUTLINE), at("b", Area::EndSide));
+    drag_outline_into_c(&mut m, vb, vc);
+    // In C's bottom area, with the notices; B keeps none.
+    assert_eq!(place(&m, &OUTLINE), at("c", Area::Bottom));
+    assert_eq!(place(&m, &NOTICES), at("c", Area::Bottom));
+    assert!(m.app().layout().window_areas("b").is_none());
+    m.window_pass(vb);
+    m.window_pass(vc);
+    m.window_pass(vc);
+    assert!(!m.names(vb).iter().any(|n| n == "Outline"));
+    assert!(m.names(vc).iter().any(|n| n == "Outline"));
+}
+
+#[test]
+fn a_tab_moved_to_another_window_keeps_its_place_after_a_reload() {
+    let mut m = multi();
+    m.hide_positions();
+    let (vb, vc) = b_and_c(&mut m);
+    drag_outline_into_c(&mut m, vb, vc);
+    let saved = Layout::from_json(&m.app().layout().to_json()).unwrap();
+    let mut m = multi_with(saved);
+    open_window(&mut m, "b");
+    let vc = open_window(&mut m, "c");
+    m.window_pass(vc);
+    assert_eq!(place(&m, &OUTLINE), at("c", Area::Bottom));
+    let names = m.names(vc);
+    assert!(names.iter().any(|n| n == "Outline"), "{names:?}");
+}
