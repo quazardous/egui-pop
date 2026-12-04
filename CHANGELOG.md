@@ -8,6 +8,155 @@ egui minor. Each crate has its own version
 names the crate it changes, and a release lists the versions it
 publishes.
 
+## 0.26.0 (2026-12-04)
+
+Published: egui-pop-tokens 0.2.11, egui-pop-model 0.17.0, egui-pop-core 0.22.0, egui-pop-api 0.24.0, egui-pop-test 0.25.0, egui-pop-viewport 0.22.0, egui-pop-i18n 0.24.0, egui-pop-agent 0.19.0, egui-pop-editors 0.24.0, egui-pop-platform 0.24.0, egui-pop-views 0.25.0, egui-pop-imaging 0.24.0, egui-pop 0.26.0.
+
+### Breaking changes
+
+- egui-pop, egui-pop-agent, egui-pop-api, egui-pop-core, egui-pop-editors, egui-pop-i18n, egui-pop-imaging, egui-pop-model, egui-pop-platform, egui-pop-test, egui-pop-viewport, egui-pop-views: An application window's workbench has the main window's chrome, and the
+  application may choose the area a panel opens in.
+
+  - A window's side area folds to a strip (a grip that unfolds it, an icon
+    per panel) and its bottom out of sight: `AppHandle::fold_window_area`,
+    the `workbench.fold` step with `window` (`Change::FoldWindow`); the
+    folds are saved with the window's areas (`WindowAreas::folded`, read
+    as none from older layouts; `Layout::fold_in_window`,
+    `Layout::window_folded`).
+  - A strip icon opens its panel as a flyout over the window's content
+    (`workbench.flyout`), closed by Escape or a press away.
+  - Zen mode on one of a window's panels draws it alone in that window,
+    the main window left as it is.
+  - F6 and Shift+F6 pressed in a window go through its areas and its
+    content (`region.window.<area>`, `region.window.content`).
+  - `pop.panel.home_area` (`bus::PanelHomeArea`), a new point asked after
+    `pop.panel.home` with the window a panel opens in: the application
+    answers an area, used instead of the panel's declared one. An
+    application answering only `pop.panel.home` is unchanged.
+    `bus::POINTS` and `PANEL_OPEN_POINTS` list it.
+
+  The other crates take a major because they depend on these two.
+- egui-pop, egui-pop-agent, egui-pop-api, egui-pop-core, egui-pop-editors, egui-pop-i18n, egui-pop-imaging, egui-pop-model, egui-pop-platform, egui-pop-test, egui-pop-viewport, egui-pop-views: Every application window can host a workbench of its own: a centre,
+  start and end side areas and a bottom area around its content, each
+  with tabs and splits, drawn as docks of the window's own space
+  (`workbench::window_areas`). A window with no panel in its areas draws
+  its content alone, as before.
+
+  - `Layout` gains `windows` (each window's `WindowAreas`, by window id),
+    with `window_areas`, `window_place`, `place_in_window`,
+    `in_window_place` and `set_window_areas`; `DormantPlace` gains
+    `InWindow`, the place of a panel closed in a window's area. The
+    `layout` document goes to version 3; older layouts load by migration,
+    every panel where it was.
+  - `pop.panel.open` gains `origin`, the window it is asked from
+    (`PanelOpenAsk::origin`); menus, commands and keys fill it in with the
+    window they run in. A closed panel opens by rule A: its last place
+    while that window is shown, else the window it was asked from, in its
+    own area; never in a window closed, nor in the main window while
+    another window's content holds it. An area named opens in the window
+    asked from.
+  - `pop.panel.home` (`bus::PanelHome`), a new point: the application
+    answers the window a panel opening goes to (its home window), over
+    rule A; a window not shown is passed over. `bus::POINTS` and
+    `PANEL_OPEN_POINTS` list it.
+
+  The other crates take a major because they depend on these two.
+
+### Features
+
+- egui-pop-api, egui-pop-model: Admin forms get an eleventh field kind, `note`: a read-only line of text,
+  with its icon before it when the field has one (`Field::icon`). Its words
+  are its draft value, so a host can fill them once the form is open (a
+  count), and an empty value shows its title (`Field::note`,
+  `Field::note_text`). A note is never required and is left out of the
+  wizard's summary. A dialog's form gets the same line: a field whose descriptor is
+  `Descriptor::note(text)` shows its words under the fields before it,
+  nothing to edit, and answers no value ("Also updates 2 templates").
+- egui-pop-api: A tab drags from one application window's areas into another's: each
+  window's areas are docks of the workbench's one `egui_stack` space, which
+  spans the windows, instead of a space of their own. The tab lands where
+  it is let go (among a group's tabs, or splitting it), with the same drop
+  zones and refusals as between the main window's areas (an area a panel
+  stays out of refuses it in every window), and its new place is saved with
+  the layout. Where the system hides window positions, the window the
+  pointer reaches after the release takes the tab.
+- egui-pop-api, egui-pop-core, egui-pop-tokens, egui-pop-views: A drag carries a ghost under the pointer, declared by its source and
+  painted by the drag session from the kit: the first item's thumbnail with
+  the edges of a stack and a count badge for several (photos, files), or an
+  object's icon and name (a keyword, a folder): `bus::drag::start_with`,
+  `set_ghost` and `Ghost::thumbs`, `Ghost::object`. A target the drag
+  hovers says what a drop would do (`bus::drag::verdict`, an `Action`: add,
+  move, copy, tag, link): its symbol on the ghost's corner at once, its
+  title in a tooltip after a short pause; a refusal shows a no-entry symbol
+  and its reason at once. The hovered target is outlined, in the accent or
+  the danger colour. Four kit components style it: `drag-ghost`,
+  `drag-ghost-count`, `drag-verdict` and `drop-target`; a library grid's
+  own carry count gives way to the ghost (`pointer::ghost_shown`). A
+  gallery page, "Drag ghosts", shows them. The look follows macOS's
+  Finder (a stacked, counted ghost), Windows Explorer's drop descriptions
+  (a symbol and a verb), VS Code's named list drags and darktable's
+  dragged thumbnail.
+- egui-pop-core, egui-pop-platform: On Windows, `focus_mode::read_system` (what `run_native` calls when no
+  `system_focus` is given) no longer runs `reg query`, which flashed a
+  console window at every start: it takes click. The registry is read
+  in-process by `egui_pop_platform::focus::read` and its `FocusModePlugin`
+  (feature `platform-focus`); give `focus::read()` to
+  `AppBuilder::system_focus` to follow Windows' active window tracking.
+  The registry byte's mapping is `focus_mode::windows_mask`, shared by both.
+- egui-pop-api, egui-pop-i18n, egui-pop-model: The jobs centre takes rows from the application: a **row source**
+  (`egui_pop_model::job_rows`) is declared, its rows replaced, on the bus
+  by `pop.jobs.rows` (`JobRowsSet`, `AppHandle::request_job_rows`) and
+  taken away by `pop.jobs.source.drop` (`JobSourceDrop`), from any thread;
+  a plugin disconnected takes its sources with it. Each row has a title, a
+  state (queued, running, waiting, done, failed), an optional progress, a
+  detail (also its tooltip), a registry symbol, a group and actions
+  (cancel, retry, open, each a command with its arguments). The Jobs panel
+  and popover show each source's rows under its title beside the jobs and,
+  once a source is declared, a filter bar by source and state
+  (`JobsService::filter`). Rows are list items named "title, state", their
+  actions buttons named with their row. `bus::POINTS` grows to 34 points.
+  French strings included.
+- egui-pop-api, egui-pop-core, egui-pop-tokens: A places panel's trees can draw VS Code's indent guides, a thin line down
+  each nesting level: `PlacesPanel::indent_guides` takes `IndentGuides`
+  (`Never` by default, `OnHover` while the pointer is over the panel, or
+  `Always`), and `indent_guide_highlight` lights the guide of the hovered
+  row's parent. The guides are the kit's `list-guide`, its new `hover`
+  state (`list-guide.hover.border-color`) for the lit one; hand-built trees
+  paint the same through `fold::IndentGuides::paint`. An item's name can be
+  a compacted chain, `a / b / c` (`PlaceItem::segments`, `PlaceSegment`):
+  each segment underlined under the pointer, its own click target and its
+  own accessible node, named by the chain up to it; a click comes back in
+  `PlacesOutput::segment` (`PlaceSegmentClick`: the segment's index and id),
+  the row keeping its selection, hover and keyboard.
+- egui-pop-api, egui-pop-i18n, egui-pop-model: A settings-manifest record list or table can declare a row **detail
+  sheet**: `Records::detail(Detail::new().line(key, label)…)`, its title
+  from `Detail::title(key)` or the row's title. Each row then shows a
+  Details button (an info symbol named and tipped "Details: <row>") that
+  opens a window-modal sheet over its window, listing the row's declared
+  keys as label and value lines; values wrap, keep their line breaks, can
+  be selected, and are named "label: value" for screen readers. Its Close
+  button and Escape close it. `Admin::open_detail` opens one from code;
+  `Records::row_title` and `Records::detail_title` give the titles.
+  French strings included.
+- egui-pop-api: A tab dropped in another application window's area, or moved between one
+  window's own areas, between a window's areas and the main window's, or
+  from a detached panel's window, runs the `workbench.move` step, as a drop between the main window's areas
+  does: a plugin's before-hook may veto it, which puts the tab back where it
+  was, and the move is a step. The step names the window in its `window`
+  argument (none, or `main`, for the main window), and
+  `Change::MoveInWindow` moves a panel to an application window's area.
+- egui-pop-api: A settings-manifest wizard can run as a sheet: `Admin::open_sheet_wizard`
+  (or `admin.wizard.open` with `"sheet": true`) shows it as a window-modal
+  dialog over the window it was opened from, blocking that window alone
+  while the other windows keep working, without opening the Settings app.
+  It shows where the flow stands (announced to screen readers as the step
+  changes), the step's form and the wizard's footer; Enter goes next or
+  finishes, Escape is the wizard's Cancel (asking first once something was
+  entered). Finishing runs the wizard's command and closes the sheet; the
+  window closing ends the wizard. The wizard's state says `sheet` (the
+  dialog's id). `Custom::own_footer` makes a custom dialog whose body draws
+  its own buttons and answers through `CustomPass::accept` and `cancel`.
+
 ## 0.25.1 (2026-12-02)
 
 Published: egui-pop-model 0.16.1, egui-pop-core 0.21.1, egui-pop-api 0.23.1, egui-pop-test 0.24.1, egui-pop-viewport 0.21.1, egui-pop-i18n 0.23.1, egui-pop-views 0.24.1, egui-pop 0.25.1.
