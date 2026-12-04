@@ -751,7 +751,8 @@ pub(crate) fn listen_stack(app: &AppHandle) {
 /// The panels' rules for a drop egui_stack asks about (`stack.dock.drop`):
 /// the reason a tab may not go there (empty when there is none to say),
 /// `None` when it may. Moving inside its own area, or among a detached
-/// window's tabs, is always allowed; a detached window takes the panels
+/// window's tabs, is always allowed; an application window's area keeps
+/// a panel out as the main window's area of that name does; a detached window takes the panels
 /// that may live in a window of their own. For a group, the first of its
 /// tabs refused. A drop into or out of a detached window allowed here
 /// still runs its step, which may veto it (`settle_drop`).
@@ -777,11 +778,18 @@ fn drop_refusal(app: &AppHandle, ask: &egui_stack::bus::DropAsk) -> Option<Strin
                 .map(|_| stays_docked(&ctx, spec))
         });
     }
-    let Some((area, _)) = ask.to.as_deref().and_then(dock_area) else {
+    // An area of the main window, or of an application window: the
+    // window (`None` for the main one) and the area.
+    let place = |dock: &str| {
+        dock_area(dock)
+            .map(|(a, _)| (None, a))
+            .or_else(|| window_areas::dock_place(dock).map(|(w, a)| (Some(w.to_owned()), a)))
+    };
+    let Some((window, area)) = ask.to.as_deref().and_then(place) else {
         return Some(String::new());
     };
-    let from = ask.from.as_deref().and_then(dock_area).map(|(a, _)| a);
-    if from == Some(area) {
+    let from = ask.from.as_deref().and_then(place);
+    if from == Some((window, area)) {
         return None;
     }
     panels().iter().find_map(|spec| {
@@ -1716,8 +1724,6 @@ pub(crate) struct Workbench {
     /// id (`main` while the main window shows the shell): a panel never
     /// opens in another.
     pub(crate) open_windows: Vec<String>,
-    /// Each application window's areas as drawn, by window id.
-    pub(crate) window_spaces: BTreeMap<String, window_areas::WindowSpace>,
 }
 
 impl Default for Workbench {
@@ -1771,7 +1777,6 @@ impl Default for Workbench {
             bus: None,
             open_from: None,
             open_windows: Vec::new(),
-            window_spaces: BTreeMap::new(),
         }
     }
 }
@@ -2014,6 +2019,12 @@ impl Workbench {
             return;
         }
         self.layout.areas = from_space(space);
+        for (window, areas) in window_areas::read_docks(space) {
+            let now = self.layout.window_areas(&window).map(|w| &w.areas);
+            if now.map_or(!areas.is_empty(), |now| *now != areas) {
+                self.layout.set_window_areas(&window, areas);
+            }
+        }
         for a in &mut self.layout.auxiliary {
             if let Some((panels, active)) = window_tabs_in(space, &a.panel) {
                 a.reorder(&panels);
@@ -3989,6 +4000,8 @@ pub(crate) fn to_space(layout: &Layout) -> DockSpace<PanelId> {
             leaf.active = egui_stack::TabIndex(i);
         }
     }
+    // Each application window's areas: docks of the same space.
+    window_areas::add_docks(&mut space, &layout.windows);
     space
 }
 

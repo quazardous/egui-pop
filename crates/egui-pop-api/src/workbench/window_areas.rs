@@ -9,10 +9,15 @@
 //! A window with no panel in its areas draws its content alone, as
 //! before. Once a panel is placed in one of its areas, the window draws
 //! its start and end sides and its bottom around its content, and the
-//! panels of its centre beside it; each area is a dock of the window's
-//! own `egui_stack` space, so its tabs reorder, split and move between
-//! the window's areas by drag and drop. Each tab's menu is the panel
-//! menu, as in the main window.
+//! panels of its centre beside it. Each area is a dock of the
+//! workbench's one `egui_stack` space, which the main window's areas and
+//! every window's share (`in-window:<window>:<area>`): its tabs reorder,
+//! split and move between the window's areas by drag and drop, and a tab
+//! dragged into another window's area lands there, its new place saved
+//! with the layout (the space's drag spans the windows,
+//! `DockSpace::dragging`). An area keeps out the panels the main window's
+//! area of that name keeps out. Each tab's menu is the panel menu, as in
+//! the main window.
 //!
 //! # Its chrome
 //!
@@ -41,11 +46,11 @@
 //! Never in a window closed, nor in the main window while another
 //! window's content holds it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use egui::{Id, Rect, Ui};
 use egui_pop_model::ids::PanelId;
-use egui_pop_model::layout::Node;
+use egui_pop_model::layout::{Node, WindowAreas};
 use egui_pop_model::panels::Area;
 use egui_stack::{DockArea, DockSpace, NodeIndex, TabViewer};
 use serde_json::Value as Json;
@@ -87,37 +92,65 @@ pub(crate) fn current_window(app: &AppHandle) -> String {
     app.window_of_group(app.current_window_group()).to_string()
 }
 
-/// An application window's areas as drawn: the space and the areas it was
-/// projected from.
-pub(crate) struct WindowSpace {
-    areas: Vec<(Area, Node)>,
-    space: DockSpace<PanelId>,
-}
-
 /// The areas a window draws, in drawing order.
 const DRAWN: [Area; 4] = [Area::StartSide, Area::EndSide, Area::Bottom, Area::Center];
 
-fn window_space(window: &str, areas: &[(Area, Node)]) -> DockSpace<PanelId> {
-    let states = DRAWN.into_iter().map(|area| {
-        let state = areas
-            .iter()
-            .find(|(a, _)| *a == area)
-            .map_or_else(empty_dock, |(_, node)| to_dock(node));
-        (area_name(area).to_owned(), area_rules(), state)
-    });
-    DockSpace::from_states(states).with_id(Id::unique(("egui_pop.window_space", window)))
+/// What a window area's dock name starts with: `in-window:<window>:<area>`.
+const DOCK_PREFIX: &str = "in-window:";
+
+/// The name of an application window's area's dock in the workbench's
+/// space.
+pub(crate) fn dock_name(window: &str, area: Area) -> String {
+    format!("{DOCK_PREFIX}{window}:{}", area_name(area))
 }
 
-/// The areas of a space, as the layout keeps them.
-fn read_space(space: &DockSpace<PanelId>) -> Vec<(Area, Node)> {
-    let mut out = Vec::new();
-    for area in Area::ALL {
-        if let Some(tree) = space.dock(area_name(area))
+/// The window and the area a dock of the space stands for, when it is an
+/// application window's area.
+pub(crate) fn dock_place(name: &str) -> Option<(&str, Area)> {
+    let (window, area) = name.strip_prefix(DOCK_PREFIX)?.rsplit_once(':')?;
+    Some((window, super::area_from(area)?))
+}
+
+/// Adds each application window's areas to the workbench's space, a dock
+/// per area (an empty one kept, a target for a tab dropped there): the
+/// windows' docks share the main window's drag, so a tab moves from one
+/// window's area to another's as between the main window's areas.
+pub(crate) fn add_docks(space: &mut DockSpace<PanelId>, windows: &[WindowAreas]) {
+    for w in windows {
+        for area in DRAWN {
+            let name = dock_name(&w.window, area);
+            if space.has_dock(&name) {
+                continue;
+            }
+            let mut state = w
+                .areas
+                .iter()
+                .find(|(a, _)| *a == area)
+                .map_or_else(empty_dock, |(_, node)| to_dock(node));
+            let tree = std::mem::take(state.main_surface_mut());
+            space.add_dock_tree(&name, area_rules(), tree);
+        }
+    }
+}
+
+/// Each application window's areas, read back from the space, by window
+/// id: a window whose docks are all empty has none.
+pub(crate) fn read_docks(space: &DockSpace<PanelId>) -> BTreeMap<String, Vec<(Area, Node)>> {
+    let mut out: BTreeMap<String, Vec<(Area, Node)>> = BTreeMap::new();
+    for name in space.dock_names() {
+        let Some((window, area)) = dock_place(name) else {
+            continue;
+        };
+        let areas = out.entry(window.to_owned()).or_default();
+        if let Some(tree) = space.dock(name)
             && !tree.is_empty()
             && let Some(node) = read(tree, NodeIndex::root())
         {
-            out.push((area, node));
+            areas.push((area, node));
         }
+    }
+    for areas in out.values_mut() {
+        areas.sort_by_key(|(a, _)| *a);
     }
     out
 }
@@ -132,26 +165,19 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
         super::show_alone(app, ui, &panel);
         return;
     }
-    let areas = app
-        .workbench_mut()
-        .layout
-        .window_areas(window.as_str())
-        .map(|w| w.areas.clone());
+    // The window's areas as the space holds them now (a tab dropped in
+    // since, from any window).
+    let areas = {
+        let mut wb = app.workbench_mut();
+        wb.read_back();
+        wb.layout
+            .window_areas(window.as_str())
+            .map(|w| w.areas.clone())
+    };
     let Some(areas) = areas.filter(|a| !a.is_empty()) else {
-        app.workbench_mut().window_spaces.remove(window.as_str());
         content(ui);
         return;
     };
-    // The space as drawn last pass, projected again when the layout
-    // changed since.
-    let mut drawn = app.workbench_mut().window_spaces.remove(window.as_str());
-    if drawn.as_ref().is_none_or(|d| d.areas != areas) {
-        drawn = Some(WindowSpace {
-            space: window_space(window.as_str(), &areas),
-            areas: areas.clone(),
-        });
-    }
-    let Some(mut drawn) = drawn else { return };
     let folded = app
         .workbench_mut()
         .layout
@@ -165,22 +191,35 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
     };
     let salt = |area: Area| Id::unique(("egui_pop.window_area", window.as_str(), area_name(area)));
     let mut viewer = WindowViewer { app };
-    let mut dock = |ui: &mut Ui, space: &mut DockSpace<PanelId>, area: Area| {
+    // The window's docks keep their drag state apart from the other
+    // windows' (egui's memory is shared by all viewports), as egui_stack's
+    // native floats do; the space's session carries the drag across.
+    let area_id = super::space_id().with(("egui_pop.app_window", window.as_str()));
+    // Each area is a dock of the workbench's space, which every window
+    // shares: one drag across them all (`DockSpace::dragging`).
+    let mut dock = |ui: &mut Ui, area: Area| {
         let region = egui_pop_core::focus::Region::new(
             format!("region.window.{}", area_name(area)),
             super::rank_of(area),
         )
         // A panel of text alone holds the focus itself (`region_panel`).
         .holding(true);
-        egui_pop_core::focus::region(ui, &region, |ui| {
-            DockArea::dock(space, area_name(area))
-                .id(salt(area))
-                .show_close_buttons(false)
-                .show_add_buttons(false)
-                .show_leaf_close_all_buttons(false)
-                .show_leaf_collapse_buttons(false)
-                .show_inside(ui, &mut viewer);
-        });
+        let Some(mut space) = app.workbench_mut().take_space() else {
+            return;
+        };
+        let name = dock_name(window.as_str(), area);
+        if space.has_dock(&name) {
+            egui_pop_core::focus::region(ui, &region, |ui| {
+                DockArea::dock(&mut space, &name)
+                    .id(area_id)
+                    .show_close_buttons(false)
+                    .show_add_buttons(false)
+                    .show_leaf_close_all_buttons(false)
+                    .show_leaf_collapse_buttons(false)
+                    .show_inside(ui, &mut viewer);
+            });
+        }
+        app.workbench_mut().put_space(space);
     };
     let size = ui.available_size();
     let kit = egui_pop_core::kit::Kit::of(ui.ctx());
@@ -207,19 +246,19 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
         egui::Panel::left(salt(Area::StartSide))
             .resizable(true)
             .default_size((size.x * 0.22).max(160.0))
-            .show(ui, |ui| dock(ui, &mut drawn.space, Area::StartSide));
+            .show(ui, |ui| dock(ui, Area::StartSide));
     }
     if open(Area::EndSide) {
         egui::Panel::right(salt(Area::EndSide))
             .resizable(true)
             .default_size((size.x * 0.22).max(160.0))
-            .show(ui, |ui| dock(ui, &mut drawn.space, Area::EndSide));
+            .show(ui, |ui| dock(ui, Area::EndSide));
     }
     if open(Area::Bottom) {
         egui::Panel::bottom(salt(Area::Bottom))
             .resizable(true)
             .default_size((size.y * 0.3).max(120.0))
-            .show(ui, |ui| dock(ui, &mut drawn.space, Area::Bottom));
+            .show(ui, |ui| dock(ui, Area::Bottom));
     }
     if has(Area::Center) {
         // The window's content keeps the start of the middle, its centre's
@@ -227,7 +266,7 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
         egui::Panel::right(salt(Area::Center))
             .resizable(true)
             .default_size(ui.available_width() * 0.5)
-            .show(ui, |ui| dock(ui, &mut drawn.space, Area::Center));
+            .show(ui, |ui| dock(ui, Area::Center));
     }
     let centre = egui::CentralPanel::default()
         .show(ui, |ui| {
@@ -254,20 +293,15 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
             show_flyout(app, ui, &kit, &panel, area, *rect, centre);
         }
     }
-    // What the docks changed (a tab moved, split, reordered), into the
-    // layout; unless a step changed the window's areas while they drew.
-    let now = read_space(&drawn.space);
+    // What the docks changed (a tab moved, split, reordered, dropped in
+    // from another window or taken out to one), into the layout, saved.
     let mut wb = app.workbench_mut();
-    let current = (wb.layout.window_areas(window.as_str())).map(|w| w.areas.clone());
-    if current.as_ref() == Some(&areas) && now != areas {
-        wb.layout.set_window_areas(window.as_str(), now.clone());
-        drawn.areas = now;
-        drop(wb);
+    wb.read_back();
+    let now = wb.layout.window_areas(window.as_str()).map(|w| &w.areas);
+    let changed = now != Some(&areas);
+    drop(wb);
+    if changed {
         app.note_layout("workbench.window_areas");
-        return;
-    }
-    if current.as_ref() == Some(&areas) {
-        wb.window_spaces.insert(window.to_string(), drawn);
     }
 }
 
