@@ -356,6 +356,18 @@ compiled at install.
   the `window-exit-fullscreen` role (`exit-fullscreen` by default).
   Buttons and items are centred above the bar's line
   (`title-bar.rest.border-width`).
+- **Drag and drop** (`drag-ghost`, `drag-ghost-count`, `drag-verdict`,
+  `drop-target`). What a drag carries under the pointer
+  (`egui_pop_api::bus::drag::Ghost`): `drag-ghost` frames the first
+  item's thumbnail (`width` its longest side), with up to two edges of a
+  stack behind it (`offset` apart) when more go, or an object's chip (its
+  icon and name in `text`, `height` high); the whole ghost at `opacity`.
+  `drag-ghost-count`, based on `indicator-badge`, says how many go.
+  `drag-verdict`, based on `indicator-badge`, is the symbol of what a drop
+  would do on the ghost's corner (its `text`), `disabled` when the target
+  refuses it; `drop-target`, based on `tree-drop-marker`, outlines the
+  target hovered, `disabled` when it refuses. The title or the reason
+  goes in the `tooltip`.
 - **Data views** (`list-row`, `list-view`, `table-header-cell`,
   `table-row`, `table-stripe`, `tree-drop-marker`). One function paints
   the rows of the tree, the list and the table; a table's rows are

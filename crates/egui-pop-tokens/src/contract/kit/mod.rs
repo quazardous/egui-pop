@@ -25,6 +25,10 @@ mod dock_body;
 mod dock_preview;
 mod dock_separator;
 mod drag_cursor;
+mod drag_ghost;
+mod drag_ghost_count;
+mod drag_verdict;
+mod drop_target;
 mod editor_frame;
 mod empty_state;
 mod fault_card;
@@ -132,6 +136,10 @@ pub(super) const GROUPS: &[&[Required]] = &[
     dock_preview::CONTRACT,
     dock_separator::CONTRACT,
     drag_cursor::CONTRACT,
+    drag_ghost::CONTRACT,
+    drag_ghost_count::CONTRACT,
+    drag_verdict::CONTRACT,
+    drop_target::CONTRACT,
     editor_frame::CONTRACT,
     empty_state::CONTRACT,
     fault_card::CONTRACT,

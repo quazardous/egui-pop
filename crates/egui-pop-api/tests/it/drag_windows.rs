@@ -41,7 +41,12 @@ impl Plugin for Demo {
             |ui, _| {
                 let r = ui.add(egui::Label::new("Two photos").sense(egui::Sense::drag()));
                 if r.drag_started() {
-                    drag::start(ui.ctx(), "photos", Photos(vec!["a".into(), "b".into()]));
+                    drag::start_with(
+                        ui.ctx(),
+                        "photos",
+                        Photos(vec!["a".into(), "b".into()]),
+                        drag::Ghost::thumbs(None, 2),
+                    );
                 }
             },
         )?
@@ -51,8 +56,15 @@ impl Plugin for Demo {
             let seen = drag::target::<Photos>(ui.ctx(), "demo.bin", r.rect, |_| {
                 locked.then(|| "the bin is locked".to_string())
             });
-            if let Seen::Dropped(p) = seen {
-                got.lock().unwrap().push((*p).clone());
+            match seen {
+                Seen::Over { .. } if !locked => drag::verdict(
+                    ui.ctx(),
+                    "demo.bin",
+                    drag::Action::Add,
+                    Some("Throw them away".into()),
+                ),
+                Seen::Dropped(p) => got.lock().unwrap().push((*p).clone()),
+                _ => {}
             }
         })?;
         Ok(())
@@ -288,4 +300,26 @@ fn the_drag_points_run_in_their_reviewed_order() {
         "review it, then UPDATE_BUS_ORDER=1 writes {}",
         path.display()
     );
+}
+
+/// A source that gives its drag a ghost: the session shows it under the
+/// pointer while the drag lasts (a view leaves its own count to it), and
+/// no more once the drag is let go.
+#[test]
+fn a_drag_with_a_ghost_shows_it_until_let_go() {
+    let (mut m, got) = multi();
+    let (bin, _) = m.node(ViewportId::ROOT, "Bin").expect("the bin's tab");
+    let to = egui::pos2(bin.center().x, bin.bottom() + 40.0);
+    drag_photos(&mut m, to);
+    assert!(
+        egui_pop_core::pointer::ghost_shown(m.ctx()),
+        "the ghost shows"
+    );
+    send(&mut m, button(to, false));
+    m.root_pass();
+    assert!(
+        !egui_pop_core::pointer::ghost_shown(m.ctx()),
+        "let go: gone"
+    );
+    assert_eq!(*got.lock().unwrap(), photos(), "taken by the bin");
 }

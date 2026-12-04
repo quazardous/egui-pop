@@ -709,7 +709,12 @@ fn compare(ui: &mut Ui, p: &mut PageState, thumbs: &Thumbs) {
         .signals;
     for s in &signals {
         if let Signal::DragOut { keys } = s {
-            drag::start(ui.ctx(), "photos", DraggedImages(keys.clone()));
+            drag::start_with(
+                ui.ctx(),
+                "photos",
+                DraggedImages(keys.clone()),
+                drag::Ghost::thumbs(None, keys.len()),
+            );
         }
     }
     p.handle(signals);

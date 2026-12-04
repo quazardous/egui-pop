@@ -27,6 +27,25 @@
 //!   window by itself (the workbench's tabs into its areas) claims it
 //!   ([`claim`]): `drag.dropped` names what took it.
 //!
+//! **The ghost.** A source says what goes under the pointer ([`Ghost`]:
+//! the first item's thumbnail with the stack's edges and a count, or an
+//! object's icon and name; [`start_with`], [`set_ghost`]); a target the
+//! drag hovers says what a drop would do ([`verdict`]: an [`Action`]
+//! and its title) or refuses it ([`target`]'s `refusal`). The session
+//! paints both at the end of each window's pass, from the kit (the
+//! `drag-ghost`, `drag-ghost-count`, `drag-verdict` and `drop-target`
+//! components): the ghost beside the pointer, the verdict as a symbol on
+//! its corner, the target's outline, and in a tooltip the refusal's
+//! reason at once, the action's title only after a short pause (symbols
+//! first). The look follows established desktops: the stacked, counted
+//! ghost of macOS's Finder (Apple's Human Interface Guidelines, "Drag
+//! and drop", <https://developer.apple.com/design/human-interface-guidelines/drag-and-drop>),
+//! the symbol and verb under Windows Explorer's ghost
+//! (`DROPDESCRIPTION`, <https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ns-shlobj_core-dropdescription>),
+//! VS Code's named list drags (<https://code.visualstudio.com/api/references/vscode-api#TreeDragAndDropController>)
+//! and darktable's dragged thumbnail (`src/dtgtk/thumbtable.c`,
+//! <https://github.com/darktable-org/darktable>).
+//!
 //! The workbench's tabs and tab groups are carried by the session too, so
 //! their drags are said on the bus; their drop is the workbench's dock
 //! space's (egui_stack's one drag across its windows), which ends the
@@ -52,6 +71,15 @@ use crate::app::AppHandle;
 /// it waits: about a fifth of a second), where the system hides window
 /// positions.
 const RELEASED_PASSES: u8 = 12;
+
+/// How long a drag hovers the same target before the title of what a
+/// drop would do shows beside its ghost, in seconds: the symbol says it
+/// first. A refusal's reason shows at once.
+const HINT_PAUSE: f64 = 0.6;
+
+/// Where the ghost sits from the pointer, in points: below and to the
+/// right, clear of the cursor.
+const GHOST_OFFSET: Vec2 = Vec2::new(14.0, 16.0);
 
 /// A drag begins: its kind and the window it began in.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -143,6 +171,102 @@ pub enum End {
     Cancelled,
 }
 
+/// What a drag carries under the pointer: its source says it when the
+/// drag starts ([`start_with`], [`set_ghost`]); the session paints it.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub enum Ghost {
+    /// Nothing but the cursor (the workbench's tabs draw their own).
+    #[default]
+    None,
+    /// Items with a picture (photos, files): the first one's thumbnail
+    /// (its texture and size, scaled to the kit's `drag-ghost.width`; a
+    /// plain frame without it), the edges of a stack behind it when more
+    /// go, and how many in a badge.
+    Thumbs {
+        first: Option<(egui::TextureId, Vec2)>,
+        count: usize,
+    },
+    /// One object (a keyword, a folder, an album): its icon, a name the
+    /// icon registry resolves (`phosphor:tag`), and its name.
+    Object { icon: String, name: String },
+}
+
+impl Ghost {
+    /// Items with a picture: the first one's thumbnail (its texture and
+    /// size), and how many go.
+    pub fn thumbs(first: Option<(egui::TextureId, Vec2)>, count: usize) -> Ghost {
+        Ghost::Thumbs { first, count }
+    }
+
+    /// One object: its icon's registry name and its name.
+    pub fn object(icon: impl Into<String>, name: impl Into<String>) -> Ghost {
+        Ghost::Object {
+            icon: icon.into(),
+            name: name.into(),
+        }
+    }
+}
+
+/// What a drop on a target would do, its symbol on the ghost.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Action {
+    /// Puts the items in (an album, a list): a plus.
+    Add,
+    /// Moves them there: an arrow.
+    Move,
+    /// Copies them there: two sheets.
+    Copy,
+    /// Gives them a tag or a keyword: a tag.
+    Tag,
+    /// Links them, leaving them where they are: a link.
+    Link,
+}
+
+impl Action {
+    /// Its symbol: the icon registry's name, then a built-in icon where
+    /// the registry lacks it.
+    pub fn icon(self) -> (&'static str, &'static str) {
+        match self {
+            Action::Add => ("phosphor:plus", "plus"),
+            Action::Move => ("phosphor:arrow-right", "chevron-right"),
+            Action::Copy => ("phosphor:copy", "copy"),
+            Action::Tag => ("phosphor:tag", "diamond"),
+            Action::Link => ("phosphor:link", "asterisk"),
+        }
+    }
+}
+
+/// What a target the drag hovers says of it, shown on the ghost.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Verdict {
+    /// It takes the drag; what a drop does, when the target says it.
+    Takes(Option<Action>),
+    /// It refuses it.
+    Refuses,
+}
+
+impl Verdict {
+    /// Its symbol: the registry's name and the built-in one.
+    pub fn icon(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Verdict::Takes(action) => action.map(Action::icon),
+            Verdict::Refuses => Some(("phosphor:prohibit", "close")),
+        }
+    }
+}
+
 type Payload = Arc<dyn Any + Send + Sync>;
 
 /// A drag in progress.
@@ -164,6 +288,8 @@ struct Session {
     pass: u64,
     /// Let go outside: the source's passes left for a window to take it.
     released: Option<u8>,
+    /// What goes under the pointer.
+    ghost: Ghost,
 }
 
 /// A target registered in a window's pass.
@@ -172,6 +298,9 @@ struct Registered {
     id: String,
     rect: Rect,
     refusal: Option<String>,
+    /// What a drop would do, and its title ([`verdict`]).
+    action: Option<Action>,
+    title: Option<String>,
 }
 
 /// The target under the pointer in a window, at the end of its last pass.
@@ -226,6 +355,9 @@ struct State {
     delivered: Vec<Delivered>,
     ended: Option<Ended>,
     say: Vec<Say>,
+    /// The target the drag hovers, per window, and since when (the
+    /// window's time): its title waits for [`HINT_PAUSE`].
+    hovered: BTreeMap<ViewportId, (String, f64)>,
 }
 
 impl State {
@@ -321,6 +453,15 @@ fn state(ctx: &Context) -> Arc<Mutex<State>> {
 /// <div class="warning">Experimental: may change in any release
 /// (docs/stability.md).</div>
 pub fn start<T: Any + Send + Sync>(ctx: &Context, kind: &str, payload: T) {
+    start_with(ctx, kind, payload, Ghost::None);
+}
+
+/// Starts a drag of `payload` as [`start`] does, `ghost` under the
+/// pointer while it lasts.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+pub fn start_with<T: Any + Send + Sync>(ctx: &Context, kind: &str, payload: T, ghost: Ghost) {
     let st = state(ctx);
     let mut st = lock(&st);
     let source = ctx.viewport_id();
@@ -343,7 +484,40 @@ pub fn start<T: Any + Send + Sync>(ctx: &Context, kind: &str, payload: T) {
         origin: origin(ctx),
         pass: 0,
         released: None,
+        ghost,
     });
+}
+
+/// Gives the drag in progress its ghost (a source that knows it only
+/// once the drag started: its thumbnail loaded, its count known).
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+pub fn set_ghost(ctx: &Context, ghost: Ghost) {
+    if let Some(s) = lock(&state(ctx)).session.as_mut() {
+        s.ghost = ghost;
+    }
+}
+
+/// What a drop on the target `id` (registered this pass by [`target`],
+/// which returned [`Seen::Over`]) would do, and its title: its symbol on
+/// the ghost at once, its title beside it after a short pause. A target
+/// that refuses the drag says why through [`target`]'s `refusal`.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+pub fn verdict(ctx: &Context, id: &str, action: Action, title: Option<String>) {
+    let st = state(ctx);
+    let mut st = lock(&st);
+    let viewport = ctx.viewport_id();
+    if let Some(t) = st
+        .targets
+        .get_mut(&viewport)
+        .and_then(|ts| ts.iter_mut().rev().find(|t| t.id == id))
+    {
+        t.action = Some(action);
+        t.title = title;
+    }
 }
 
 /// The payload of the drag in progress, when it is a `T`.
@@ -565,6 +739,8 @@ pub fn target<T: Any + Send + Sync>(
         id: id.to_string(),
         rect,
         refusal: refusal(&payload),
+        action: None,
+        title: None,
     };
     // Let go outside its window, where no window could tell it was under
     // the pointer: the first that sees it over a target takes it.
@@ -696,6 +872,37 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
                 pass: s.pass,
             })
         });
+        // What goes under the pointer in this window, painted once the
+        // state is let go.
+        let now = ctx.input(|i| i.time);
+        let hovered = found.as_ref().map(|u| u.target.id.clone());
+        match &hovered {
+            Some(id) if st.hovered.get(&viewport).is_some_and(|(h, _)| h == id) => {}
+            Some(id) => {
+                st.hovered.insert(viewport, (id.clone(), now));
+            }
+            None => {
+                st.hovered.remove(&viewport);
+            }
+        }
+        let since = st.hovered.get(&viewport).map(|(_, t)| now - *t);
+        let shown = st
+            .session
+            .as_ref()
+            .filter(|s| s.released.is_none())
+            .and_then(|s| {
+                let at = pointer_in(s, ctx)?;
+                Some(Shown {
+                    at,
+                    ghost: s.ghost.clone(),
+                    over: found.as_ref().map(|u| u.target.clone()),
+                    since,
+                })
+            });
+        egui_pop_core::pointer::set_ghost_shown(
+            ctx,
+            st.session.as_ref().is_some_and(|s| s.ghost != Ghost::None),
+        );
         match found {
             Some(u) => {
                 st.under.insert(viewport, u);
@@ -741,8 +948,12 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
             None
         };
         st.say.extend(said);
-        std::mem::take(&mut st.say)
+        (std::mem::take(&mut st.say), shown)
     };
+    let (say, shown) = say;
+    if let Some(shown) = shown {
+        shown.paint(ctx);
+    }
     for s in say {
         match s {
             Say::Start(begin) => {
@@ -775,6 +986,253 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
             }
         }
     }
+}
+
+/// What a window paints of the drag at the end of its pass.
+struct Shown {
+    at: Pos2,
+    ghost: Ghost,
+    over: Option<Registered>,
+    /// How long the drag has hovered that target, in seconds.
+    since: Option<f64>,
+}
+
+impl Shown {
+    fn paint(self, ctx: &Context) {
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            Id::unique("egui_pop.drag.ghost"),
+        ));
+        let verdict = self.over.as_ref().map(|t| match t.refusal {
+            Some(_) => Verdict::Refuses,
+            None => Verdict::Takes(t.action),
+        });
+        if let Some(t) = &self.over {
+            paint_target(&painter, t.rect, t.refusal.is_some());
+        }
+        let ghost = paint_ghost(&painter, self.at, &self.ghost, verdict);
+        // The reason at once; the title once the symbol had its moment.
+        let hint = self.over.as_ref().and_then(|t| match &t.refusal {
+            Some(reason) => Some(reason.clone()),
+            None => t
+                .title
+                .clone()
+                .filter(|_| self.since.is_some_and(|s| s >= HINT_PAUSE)),
+        });
+        if let Some(text) = hint {
+            paint_hint(&painter, ghost, self.at, &text);
+        } else if self.over.as_ref().is_some_and(|t| t.title.is_some()) {
+            let left = HINT_PAUSE - self.since.unwrap_or(0.0);
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.0)));
+        }
+    }
+}
+
+/// Paints the outline of a drop target the drag hovers, from the kit's
+/// `drop-target`: at rest where it takes the drag, `disabled` where not.
+fn paint_target(painter: &egui::Painter, rect: Rect, refused: bool) {
+    use egui_pop_core::kit::{Kit, KitCx, Part, State};
+    let kit = Kit::of(painter.ctx());
+    kit.drop_target.paint(
+        &KitCx {
+            painter,
+            ppp: painter.ctx().pixels_per_point(),
+        },
+        &Part {
+            rect: rect.expand(1.0),
+            room: rect,
+            state: State::REST.with(State::DISABLED, refused),
+            label: None,
+        },
+    );
+}
+
+/// Paints a drag's ghost beside the pointer at `at`, from the kit (its
+/// `drag-ghost`, `drag-ghost-count` and `drag-verdict` components), with
+/// `verdict`'s symbol on its corner; the rectangle it took. The session
+/// calls it each pass of the window the pointer is in; a page showing
+/// ghosts (a gallery) may call it too.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+pub fn paint_ghost(
+    painter: &egui::Painter,
+    at: Pos2,
+    ghost: &Ghost,
+    verdict: Option<Verdict>,
+) -> Rect {
+    use egui_pop_core::kit::{Kit, KitCx, Part, State};
+    let ctx = painter.ctx();
+    let kit = Kit::of(ctx);
+    let tokens = egui_pop_core::theme::Tokens::of(ctx);
+    let data = &kit.drag_ghost.data;
+    let mut faded = painter.clone();
+    faded.multiply_opacity(data.opacity);
+    let cx = KitCx {
+        painter: &faded,
+        ppp: ctx.pixels_per_point(),
+    };
+    let origin = at + GHOST_OFFSET;
+    let rect = match ghost {
+        Ghost::None => Rect::from_min_size(origin, Vec2::ZERO),
+        Ghost::Thumbs { first, count } => {
+            let side = data.width.max(16.0);
+            let size = first
+                .map(|(_, s)| s)
+                .filter(|s| s.x > 0.0 && s.y > 0.0)
+                .map_or(Vec2::splat(side), |s| s * (side / s.x.max(s.y)));
+            let rect = Rect::from_min_size(origin, size);
+            // The stack's edges behind the first, at most two.
+            for i in (1..=(*count).saturating_sub(1).min(2)).rev() {
+                let shift = Vec2::splat(data.offset * i as f32);
+                kit.drag_ghost.paint(
+                    &cx,
+                    &Part {
+                        rect: rect.translate(shift),
+                        room: rect,
+                        state: State::REST,
+                        label: None,
+                    },
+                );
+            }
+            kit.drag_ghost.paint(
+                &cx,
+                &Part {
+                    rect,
+                    room: rect,
+                    state: State::REST,
+                    label: None,
+                },
+            );
+            if let Some((texture, _)) = first {
+                let inner = rect.shrink(kit.drag_ghost.border_room(cx.ppp));
+                faded.image(
+                    *texture,
+                    inner,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
+            if *count > 1 {
+                let font = egui::FontId::proportional(tokens.font.small);
+                let galley = ctx.fonts_mut(|f| {
+                    f.layout_no_wrap(count.to_string(), font, egui::Color32::PLACEHOLDER)
+                });
+                let badge = &kit.drag_ghost_count;
+                let size = badge.measure(galley.size());
+                let r = Rect::from_center_size(rect.right_top(), size);
+                badge.paint_part(
+                    &KitCx {
+                        painter,
+                        ppp: cx.ppp,
+                    },
+                    &Part {
+                        rect: r,
+                        room: r,
+                        state: State::REST,
+                        label: Some(&galley),
+                    },
+                );
+            }
+            rect.expand2(Vec2::splat(data.offset * 2.0))
+        }
+        Ghost::Object { icon, name } => {
+            let font = egui::FontId::proportional(tokens.font.body);
+            let galley =
+                ctx.fonts_mut(|f| f.layout_no_wrap(name.clone(), font, egui::Color32::PLACEHOLDER));
+            let h = data.height.max(galley.size().y);
+            let icon_side = h - data.padding_x;
+            let w = data.padding_x * 3.0 + icon_side + galley.size().x;
+            let rect = Rect::from_min_size(origin, Vec2::new(w, h));
+            let style = kit.drag_ghost.style(State::REST).clone();
+            kit.drag_ghost.paint(
+                &cx,
+                &Part {
+                    rect,
+                    room: rect,
+                    state: State::REST,
+                    label: None,
+                },
+            );
+            let icon_rect = Rect::from_min_size(
+                Pos2::new(
+                    rect.left() + data.padding_x,
+                    rect.center().y - icon_side / 2.0,
+                ),
+                Vec2::splat(icon_side),
+            );
+            egui_pop_core::icon::registry::resolve(icon, "drag ghost")
+                .unwrap_or(egui_pop_core::icon::PLACEHOLDER)
+                .paint(&faded, icon_rect, style.text);
+            faded.galley(
+                Pos2::new(
+                    icon_rect.right() + data.padding_x,
+                    rect.center().y - galley.size().y / 2.0,
+                ),
+                galley,
+                style.text,
+            );
+            rect
+        }
+    };
+    if let Some((name, builtin)) = verdict.and_then(Verdict::icon) {
+        let badge = &kit.drag_verdict;
+        let side = badge.data.height.max(12.0);
+        // On a thumbnail's corner; after an object's chip, clear of its
+        // name.
+        let centre = match ghost {
+            Ghost::Object { .. } => Pos2::new(rect.right() + side / 2.0 + 2.0, rect.center().y),
+            _ => Pos2::new(rect.right(), rect.bottom()),
+        };
+        let r = Rect::from_center_size(centre, Vec2::splat(side));
+        let refused = verdict == Some(Verdict::Refuses);
+        let state = State::REST.with(State::DISABLED, refused);
+        badge.paint(
+            &KitCx {
+                painter,
+                ppp: cx.ppp,
+            },
+            &Part {
+                rect: r,
+                room: r,
+                state,
+                label: None,
+            },
+        );
+        let icon = egui_pop_core::icon::registry::lookup(name)
+            .or_else(|| egui_pop_core::icon::Icon::by_name(builtin))
+            .unwrap_or(egui_pop_core::icon::PLACEHOLDER);
+        icon.paint(painter, r.shrink(side * 0.2), badge.style(state).text);
+    }
+    rect
+}
+
+/// Paints what a drop would do, or why not, under the ghost: the kit's
+/// `tooltip`, as a hover's.
+fn paint_hint(painter: &egui::Painter, ghost: Rect, at: Pos2, text: &str) {
+    use egui_pop_core::kit::{Kit, KitCx, Part, State};
+    let ctx = painter.ctx();
+    let kit = Kit::of(ctx);
+    let tokens = egui_pop_core::theme::Tokens::of(ctx);
+    let font = egui::FontId::proportional(tokens.font.body);
+    let galley =
+        ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, egui::Color32::PLACEHOLDER));
+    let tip = &kit.tooltip;
+    let pad = Vec2::new(tip.data.padding_x, tip.data.padding_y);
+    let top = ghost.bottom().max(at.y) + tip.data.offset.max(4.0);
+    let rect = Rect::from_min_size(Pos2::new(ghost.left(), top), galley.size() + pad * 2.0);
+    tip.paint_part(
+        &KitCx {
+            painter,
+            ppp: ctx.pixels_per_point(),
+        },
+        &Part {
+            rect,
+            room: rect.shrink2(pad),
+            state: State::REST,
+            label: Some(&galley),
+        },
+    );
 }
 
 /// Registers egui-pop's listener of `pop.drag.drop`.

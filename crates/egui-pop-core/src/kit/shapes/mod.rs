@@ -33,6 +33,11 @@ pub(super) fn built_in(shapes: &mut Shapes) {
     shapes.insert("command-button", "box", Arc::new(cell::BoxCell));
     shapes.insert("command-palette-row", "box", Arc::new(cell::BoxCell));
     shapes.insert("dock-preview", "box", Arc::new(cell::BoxCell));
+    shapes.insert("drag-ghost", "box", Arc::new(cell::BoxCell));
+    shapes.insert("drag-ghost-count", "box", Arc::new(cell::BoxCell));
+    shapes.insert("drag-ghost-count", "pill", Arc::new(pill::Pill));
+    shapes.insert("drag-verdict", "box", Arc::new(cell::BoxCell));
+    shapes.insert("drag-verdict", "pill", Arc::new(pill::Pill));
     shapes.insert("compare-pane", "box", Arc::new(cell::BoxCell));
     shapes.insert("field", "box", Arc::new(cell::BoxCell));
     shapes.insert("find-bar-button", "box", Arc::new(cell::BoxCell));
@@ -95,6 +100,7 @@ pub(super) fn built_in(shapes: &mut Shapes) {
     shapes.insert("tab-preview", "box", Arc::new(tab::BoxTab));
     shapes.insert("list-guide", "outline", Arc::new(outline::Outline));
     shapes.insert("tree-drop-marker", "outline", Arc::new(outline::Outline));
+    shapes.insert("drop-target", "outline", Arc::new(outline::Outline));
     shapes.insert(
         "window-button",
         "traffic-light",

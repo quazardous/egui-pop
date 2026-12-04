@@ -54,7 +54,7 @@ pub mod view;
 pub use claim::{Secondary, SecondaryClaim, claim_secondary, claimed};
 pub use drag::{
     DragCursor, DragCursorFor, DragKind, HoverPolicy, cursor_icon, drag_cursor, drag_cursor_icons,
-    hold_drag_cursor, hover_drag_cursor, resolve_drag_cursor,
+    ghost_shown, hold_drag_cursor, hover_drag_cursor, resolve_drag_cursor, set_ghost_shown,
 };
 
 const MAP: Slot<Arc<PointerMap>> = Slot::new("core.pointer.map");

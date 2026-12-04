@@ -1,0 +1,17 @@
+$description: "The `drag-verdict` component of the default kit (docs/kit.md), layered into pop-dark."
+drag-verdict:
+  $description: "What a drop would do, a symbol on the ghost's other corner while it hovers a target (`egui_pop_api::bus::drag::Action`: add, move, copy, tag, link), its symbol in `text`; `disabled` when the target refuses it. Based on `indicator-badge`."
+  based-on:
+    $type: "string"
+    $value: "indicator-badge"
+  height:
+    $type: "dimension"
+    $value: {value: 18, unit: "px"}
+  rest:
+    fill:
+      $type: "color"
+      $value: "{success}"
+  disabled:
+    fill:
+      $type: "color"
+      $value: "{danger}"

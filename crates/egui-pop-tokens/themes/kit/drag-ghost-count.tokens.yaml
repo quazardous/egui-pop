@@ -1,0 +1,10 @@
+$description: "The `drag-ghost-count` component of the default kit (docs/kit.md), layered into pop-dark."
+drag-ghost-count:
+  $description: "How many items a drag carries, a badge on its ghost's corner. Based on `indicator-badge` (its pill, sizes and tones), in the accent."
+  based-on:
+    $type: "string"
+    $value: "indicator-badge"
+  rest:
+    fill:
+      $type: "color"
+      $value: "{accent.default}"
