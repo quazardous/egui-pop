@@ -63,6 +63,29 @@ pub fn open_second_window(app: &AppHandle) {
     }
 }
 
+/// The home window of the window workbench demo: its middle is its
+/// centre dock.
+pub const HOME_WINDOW: &str = "gallery.home";
+
+/// Opens the home window, a window of panels alone: its middle is its
+/// centre dock (`WindowSpec::centre_dock`), the properties docked there,
+/// no content of its own. A tab dropped in its centre docks there.
+pub fn open_home_window(app: &AppHandle) {
+    app.open_window(
+        egui_pop::api::windows::WindowSpec::new(HOME_WINDOW, "Home window")
+            .size([720.0, 480.0])
+            .centre_dock(true),
+        |_, _| {},
+    );
+    let ask = PanelOpenAsk::new(
+        PROPERTIES.as_str(),
+        OpenPlace::Area(Area::Center),
+        "gallery",
+    )
+    .origin(HOME_WINDOW);
+    let _ = app.open_panel(ask);
+}
+
 /// The context key the move veto reads.
 const VETO: &str = "galleryVetoMoves";
 /// The context key counting the notes cleared.

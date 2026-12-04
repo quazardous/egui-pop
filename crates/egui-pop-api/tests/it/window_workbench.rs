@@ -761,3 +761,126 @@ fn a_tab_dropped_from_a_detached_window_into_a_windows_area_is_one_move_step() {
     m.window_pass(vb);
     assert!(m.names(vb).iter().any(|n| n == "Notices"));
 }
+
+/// Opens window `id` whose middle is its centre dock
+/// (`WindowSpec::centre_dock`), its content a label, and draws a pass of
+/// it; its viewport.
+fn open_centre_dock_window(m: &mut MultiWindow, id: &str) -> ViewportId {
+    let label = format!("{id} content");
+    m.app().open_window(
+        WindowSpec::new(id, id.to_uppercase())
+            .size([640.0, 480.0])
+            .centre_dock(true),
+        move |ui, _| {
+            ui.label(&label);
+        },
+    );
+    m.root_pass();
+    let v = m.app().window_viewport(&id.into()).unwrap();
+    m.window_pass(v);
+    m.window_pass(v);
+    v
+}
+
+#[test]
+fn a_centre_dock_window_has_no_content_and_its_centre_fills_the_middle() {
+    let mut m = multi();
+    let vh = open_centre_dock_window(&mut m, "home");
+    // No panel yet: the empty centre is drawn and says so, the content
+    // is not.
+    let names = m.names(vh);
+    assert!(!names.iter().any(|n| n == "home content"), "{names:?}");
+    let (empty, _) = m.node(vh, "Drop a panel here").expect("the empty centre");
+    assert!(
+        (empty.center().x - 320.0).abs() < 20.0,
+        "the empty centre spans the window, its text in the middle: {empty:?}"
+    );
+    // No layout entry for a window without panels.
+    assert!(m.app().layout().window_areas("home").is_none());
+    // A panel in its centre takes the whole middle; the outline on its end
+    // side keeps its place beside it.
+    m.app()
+        .change_workbench(Change::MoveInWindow(NOTICES, "home".into(), Area::Center))
+        .unwrap();
+    m.app()
+        .change_workbench(Change::MoveInWindow(OUTLINE, "home".into(), Area::EndSide))
+        .unwrap();
+    for _ in 0..3 {
+        m.root_pass();
+        m.window_pass(vh);
+    }
+    assert_eq!(place(&m, &NOTICES), at("home", Area::Center));
+    let names = m.names(vh);
+    assert!(!names.iter().any(|n| n == "home content"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "Drop a panel here"), "{names:?}");
+    let (tab, _) = m.node(vh, "Notices").expect("the notices' tab");
+    let (outline, _) = m.node(vh, "Outline").expect("the outline's tab");
+    assert!(
+        tab.left() < 40.0,
+        "the centre starts at the window's start: {tab:?}"
+    );
+    assert!(
+        outline.left() > 400.0,
+        "the end side keeps its place: {outline:?}"
+    );
+}
+
+#[test]
+fn a_window_without_the_centre_dock_keeps_its_content_beside_its_centre() {
+    let mut m = multi();
+    let vb = open_window(&mut m, "b");
+    m.app()
+        .change_workbench(Change::MoveInWindow(NOTICES, "b".into(), Area::Center))
+        .unwrap();
+    for _ in 0..3 {
+        m.root_pass();
+        m.window_pass(vb);
+    }
+    let names = m.names(vb);
+    assert!(names.iter().any(|n| n == "b content"), "{names:?}");
+    let (tab, _) = m.node(vb, "Notices").expect("the notices' tab");
+    assert!(
+        tab.left() > 200.0,
+        "the centre's panels go beside the content: {tab:?}"
+    );
+}
+
+#[test]
+fn a_tab_dropped_in_an_empty_centre_dock_docks_there() {
+    let mut m = multi();
+    m.hide_positions();
+    let vb = open_window(&mut m, "b");
+    m.app().open_panel(ask(&OUTLINE).origin("b")).unwrap();
+    let vh = open_centre_dock_window(&mut m, "home");
+    for _ in 0..2 {
+        m.root_pass();
+        m.window_pass(vb);
+        m.window_pass(vh);
+    }
+    // The outline's tab dragged out of B, the pointer then over the
+    // home window's empty centre.
+    let (tab, _) = m.node(vb, "Outline").expect("the outline's tab in B");
+    let (empty, _) = m.node(vh, "Drop a panel here").expect("the empty centre");
+    let from = tab.center();
+    let to = egui::pos2(from.x + 900.0, from.y);
+    send(&mut m, vb, egui::Event::PointerMoved(from));
+    send(&mut m, vb, button(from, true));
+    for i in 1..=8 {
+        let at = from + (to - from) * (i as f32 / 8.0);
+        send(&mut m, vb, egui::Event::PointerMoved(at));
+        m.window_pass(vh);
+    }
+    send(&mut m, vb, button(to, false));
+    send(&mut m, vb, egui::Event::PointerGone);
+    m.queue(vh, egui::Event::PointerMoved(empty.center()));
+    for _ in 0..4 {
+        m.window_pass(vh);
+        m.window_pass(vb);
+        m.root_pass();
+    }
+    assert_eq!(place(&m, &OUTLINE), at("home", Area::Center));
+    m.window_pass(vh);
+    let names = m.names(vh);
+    assert!(names.iter().any(|n| n == "outline body"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "Drop a panel here"), "{names:?}");
+}
