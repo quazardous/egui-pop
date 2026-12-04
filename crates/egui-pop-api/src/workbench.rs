@@ -34,7 +34,7 @@
 //!
 //! | Step | Arguments |
 //! |---|---|
-//! | `workbench.move` | `{ "panel", "area" }` (`center`, `start_side`, `end_side`, `bottom`); also run once a tab is dropped in another area |
+//! | `workbench.move` | `{ "panel", "area" }` (`center`, `start_side`, `end_side`, `bottom`), `window` for an application window's area; also run once a tab is dropped in another area, of any window |
 //! | `workbench.show` | `{ "panel" }`: docks it back (its default area) and shows its tab |
 //! | `workbench.hide` | `{ "panel" }`: closes it (kept closed by the layout) |
 //! | `workbench.focus` | `{ "panel" }`: shows it and gives it the keyboard: see [the focused panel](#the-focused-panel) |
@@ -814,7 +814,7 @@ pub(crate) fn steps() -> Vec<crate::steps::StepSpec> {
     vec![
         StepSpec::new(
             STEP_MOVE,
-            "A panel moves to an area (`panel`, `area`); a tab dropped in another area runs it after the drop, and a veto puts it back.",
+            "A panel moves to an area (`panel`, `area`; `window` for an application window's area); a tab dropped in another area, of any window, runs it after the drop, and a veto puts it back.",
         )
             .args(json!({ "panel": "app.inspector", "area": "start_side" })),
         StepSpec::new(
@@ -1051,6 +1051,10 @@ impl DropHint {
 #[non_exhaustive]
 pub enum Change {
     Move(PanelId, Area),
+    /// A panel moves to an area of an application window other than the
+    /// main one: the panel, the window's id, the area (`workbench.move`
+    /// with `window`). A tab dropped there runs it after the drop.
+    MoveInWindow(PanelId, String, Area),
     /// A panel is shown: closed, back where it was (`pop.panel.open`'s
     /// `last`).
     Show(PanelId),
@@ -1232,6 +1236,10 @@ impl Change {
     pub(crate) fn step(&self) -> (StepId, Json) {
         match self {
             Change::Move(p, a) => (STEP_MOVE, json!({ "panel": p, "area": area_name(*a) })),
+            Change::MoveInWindow(p, w, a) => (
+                STEP_MOVE,
+                json!({ "panel": p, "window": w, "area": area_name(*a) }),
+            ),
             Change::Show(p) => (STEP_SHOW, json!({ "panel": p })),
             Change::Open(p, place, group) => {
                 let mut args = json!({ "panel": p, "place": place.as_str() });
@@ -1452,7 +1460,12 @@ impl Change {
                         Change::Dock(panel, area)
                     }
                 } else {
-                    Change::Move(panel, area)
+                    match args.get("window").and_then(Json::as_str) {
+                        Some(w) if w != crate::windows::WindowId::MAIN => {
+                            Change::MoveInWindow(panel, w.to_string(), area)
+                        }
+                        _ => Change::Move(panel, area),
+                    }
                 }
             }
             "workbench.show" => {
@@ -1566,11 +1579,13 @@ struct WindowAsk {
 }
 
 /// Where a panel is in the space: an area's dock (or its bare target),
-/// or a detached window's dock.
+/// a detached window's dock, or an application window's area (the
+/// window's id, the area).
 #[derive(Clone, Debug, PartialEq)]
 enum Home {
     Area(Area),
     Window(PanelId),
+    InWindow(String, Area),
 }
 
 /// The space's drag in progress, as the workbench follows it.
@@ -1583,6 +1598,8 @@ struct Cross {
     /// The areas and the detached windows before the drag.
     areas: Vec<(Area, Node)>,
     windows: Vec<Auxiliary>,
+    /// The application windows' areas before the drag.
+    in_windows: Vec<egui_pop_model::layout::WindowAreas>,
     /// Where each dragged panel was.
     homes: Vec<Home>,
 }
@@ -1724,6 +1741,46 @@ pub(crate) struct Workbench {
     /// id (`main` while the main window shows the shell): a panel never
     /// opens in another.
     pub(crate) open_windows: Vec<String>,
+    /// Tabs the space moved into, out of or between the application
+    /// windows' areas, waiting for their `workbench.move` steps
+    /// (`settle_area_moves`).
+    area_moves: Option<AreaMoves>,
+}
+
+/// Where a docked panel is: the application window (`None` for the main
+/// one) and the area.
+type DockedAt = (Option<String>, Area);
+
+/// Tabs a drag moved into, out of or between the application windows'
+/// areas, read back from the space and not yet through their steps; the
+/// areas as they were before, put back when a step refuses or vetoes.
+#[derive(Clone, Debug)]
+struct AreaMoves {
+    /// The main window's areas before the moves.
+    areas: Vec<(Area, Node)>,
+    /// The application windows' areas before the moves.
+    windows: Vec<egui_pop_model::layout::WindowAreas>,
+    /// Each panel moved, and where to.
+    moved: Vec<(PanelId, DockedAt)>,
+}
+
+/// Where each docked panel is, in the main window's areas and the
+/// application windows'.
+fn docked_places(layout: &Layout) -> HashMap<PanelId, DockedAt> {
+    let mut out = HashMap::new();
+    for (area, node) in &layout.areas {
+        for p in node.panels() {
+            out.insert(p.clone(), (None, *area));
+        }
+    }
+    for w in &layout.windows {
+        for (area, node) in &w.areas {
+            for p in node.panels() {
+                out.insert(p.clone(), (Some(w.window.clone()), *area));
+            }
+        }
+    }
+    out
 }
 
 impl Default for Workbench {
@@ -1777,6 +1834,7 @@ impl Default for Workbench {
             bus: None,
             open_from: None,
             open_windows: Vec::new(),
+            area_moves: None,
         }
     }
 }
@@ -2018,11 +2076,36 @@ impl Workbench {
         if unsettled(space, &self.layout.auxiliary) {
             return;
         }
+        let was = docked_places(&self.layout);
+        let (areas, windows) = (self.layout.areas.clone(), self.layout.windows.clone());
         self.layout.areas = from_space(space);
         for (window, areas) in window_areas::read_docks(space) {
             let now = self.layout.window_areas(&window).map(|w| &w.areas);
             if now.map_or(!areas.is_empty(), |now| *now != areas) {
                 self.layout.set_window_areas(&window, areas);
+            }
+        }
+        // A tab the space moved into, out of or between the application
+        // windows' areas: its step runs once the pass is done
+        // (`settle_area_moves`). Between the main window's areas, the
+        // areas' own drag follows it (`track_drag`).
+        let mut now: Vec<(PanelId, DockedAt)> = docked_places(&self.layout)
+            .into_iter()
+            .filter(|(p, to)| {
+                was.get(p)
+                    .is_some_and(|from| from != to && (from.0.is_some() || to.0.is_some()))
+            })
+            .collect();
+        if !now.is_empty() {
+            now.sort_by(|a, b| a.0.cmp(&b.0));
+            let moves = self.area_moves.get_or_insert(AreaMoves {
+                areas,
+                windows,
+                moved: Vec::new(),
+            });
+            for (panel, to) in now {
+                moves.moved.retain(|(p, _)| *p != panel);
+                moves.moved.push((panel, to));
             }
         }
         for a in &mut self.layout.auxiliary {
@@ -2596,6 +2679,21 @@ impl Workbench {
                     self.layout.place(p, *area);
                 }
                 json!({ "panel": p, "area": area_name(*area) })
+            }
+            Change::MoveInWindow(p, window, area) => {
+                let spec = spec_of(p)?;
+                if let Some(why) = spec.refuses(&crate::mounts::panel_host(Place::Area(*area))) {
+                    return Err(why);
+                }
+                // Already there (a tab a drag dropped there): kept where
+                // it was dropped.
+                if self.layout.window_place(p) != Some((window.as_str(), *area)) {
+                    if self.layout.window_of(p).is_some() {
+                        self.keep_closed_window(p);
+                    }
+                    self.layout.place_in_window(p, window, *area);
+                }
+                json!({ "panel": p, "window": window, "area": area_name(*area) })
             }
             Change::Show(p) => {
                 let spec = spec_of(p)?;
@@ -3615,6 +3713,7 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
             source,
             areas: wb.layout.areas.clone(),
             windows: wb.layout.auxiliary.clone(),
+            in_windows: wb.layout.windows.clone(),
             homes,
         };
         wb.cross = Some(cross);
@@ -3630,7 +3729,8 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
     let crossed = moved
         && match (&was, &to) {
             (Some(Home::Window(a)), Some(Home::Window(b))) => a != b,
-            (Some(Home::Window(_)), Some(Home::Area(_))) | (_, Some(Home::Window(_))) => was != to,
+            (Some(Home::Window(_)), Some(Home::Area(_) | Home::InWindow(..)))
+            | (_, Some(Home::Window(_))) => was != to,
             _ => false,
         };
     if !crossed {
@@ -3669,6 +3769,7 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
     }
     // Put back as it was: the step moves it.
     wb.layout.areas = cross.areas.clone();
+    wb.layout.windows = cross.in_windows.clone();
     for a in &mut wb.layout.auxiliary {
         if let Some(before) = cross.windows.iter().find(|b| b.panel == a.panel) {
             a.tabs.clone_from(&before.tabs);
@@ -3689,6 +3790,9 @@ fn settle_drop(app: &AppHandle, ctx: &egui::Context) {
             join_dropped(app, &cross.dragged, &window);
         }
         Some(Home::Area(area)) => drop_into_area(app, ctx, &cross.dragged, area),
+        Some(Home::InWindow(window, area)) => {
+            drop_into_window_area(app, ctx, &cross.dragged, &window, area);
+        }
         None => {}
     }
     ctx.request_repaint();
@@ -3718,6 +3822,48 @@ fn drop_into_area(app: &AppHandle, ctx: &egui::Context, dragged: &Dragged, area:
     }
     for panel in dragged.panels() {
         let out = app.change_workbench(Change::Move(panel.clone(), area));
+        if let Some(Outcome::Done(Err(e))) = &out {
+            app.workbench_refused(&format!("move {panel}"), e);
+            break;
+        }
+        if matches!(out, Some(Outcome::Vetoed { .. })) {
+            break;
+        }
+    }
+}
+
+/// A tab or a group from a detached window let go over an application
+/// window's area: each of its panels' `workbench.move` with the window
+/// (the first refused or vetoed stops it), said as dropped on
+/// `workbench.area.<area>` of that window; refused with the area's reason
+/// where the area keeps it out.
+fn drop_into_window_area(
+    app: &AppHandle,
+    ctx: &egui::Context,
+    dragged: &Dragged,
+    window: &str,
+    area: Area,
+) {
+    let target = format!("workbench.area.{}", area_name(area));
+    let why = {
+        let wb = app.workbench_mut();
+        let specs: Vec<PanelSpec> = (dragged.panels().iter())
+            .filter_map(|p| wb.spec(p).cloned())
+            .collect();
+        specs.iter().find_map(|spec| {
+            let title = strings::panel_title(ctx, spec.id.as_str(), &spec.title);
+            refusal(ctx, spec, &title, area)
+                .or_else(|| spec.refuses(&crate::mounts::panel_host(Place::Area(area))))
+        })
+    };
+    drag::taken::<Dragged>(ctx, window, &target, why.clone());
+    if let Some(why) = why {
+        app.workbench_refused(&format!("move {}", dragged.lead()), &why);
+        return;
+    }
+    for panel in dragged.panels() {
+        let change = Change::MoveInWindow(panel.clone(), window.to_owned(), area);
+        let out = app.change_workbench(change);
         if let Some(Outcome::Done(Err(e))) = &out {
             app.workbench_refused(&format!("move {panel}"), e);
             break;
@@ -4051,7 +4197,10 @@ fn homes(space: &DockSpace<PanelId>) -> HashMap<PanelId, Home> {
                 .and_then(|p| PanelId::new(p).ok())
             {
                 Some(window) => Home::Window(window),
-                None => continue,
+                None => match window_areas::dock_place(name) {
+                    Some((window, area)) => Home::InWindow(window.to_owned(), area),
+                    None => continue,
+                },
             },
         };
         out.insert(panel.clone(), home);
@@ -6762,6 +6911,53 @@ fn detach_dropped(app: &AppHandle, group: &Dragged) {
     }
 }
 
+/// Runs the `workbench.move` step of each tab the space moved into, out
+/// of or between the application windows' areas (read back from the
+/// space, `Workbench::read_back`), as a tab dropped in another of the main
+/// window's areas runs it (`track_drag`): a plugin may veto it, and the
+/// move is a step. One refused or vetoed puts the areas back as they were
+/// before the drop. Not while the areas are drawn (a step asked then
+/// waits for the pass's end, too late to put the drop back).
+pub(crate) fn settle_area_moves(app: &AppHandle) {
+    if app.drawing_areas() {
+        return;
+    }
+    let moves = {
+        let mut wb = app.workbench_mut();
+        wb.read_back();
+        wb.area_moves.take()
+    };
+    let Some(moves) = moves else {
+        return;
+    };
+    let mut undone = false;
+    for (panel, (window, area)) in &moves.moved {
+        let change = match window {
+            Some(w) => Change::MoveInWindow(panel.clone(), w.clone(), *area),
+            None => Change::Move(panel.clone(), *area),
+        };
+        undone = match &app.change_workbench(change) {
+            Some(Outcome::Done(Err(e))) => {
+                app.workbench_refused(&format!("move {panel}"), e);
+                true
+            }
+            Some(Outcome::Vetoed { .. }) => true,
+            _ => false,
+        };
+        if undone {
+            break;
+        }
+    }
+    if undone {
+        let mut wb = app.workbench_mut();
+        wb.layout.areas = moves.areas;
+        wb.layout.windows = moves.windows;
+        wb.stale = true;
+        drop(wb);
+        app.note_layout("workbench.move");
+    }
+}
+
 /// A tab or a group dragged at the start of a pass: what, its area, and
 /// the areas' trees before a drop.
 type Before = (Dragged, Area, Vec<(Area, Node)>);
@@ -6774,6 +6970,7 @@ type Before = (Dragged, Area, Vec<(Area, Node)>);
 /// `workbench.move` step for a tab dropped in another area. A veto, or a
 /// refusal, puts the areas back as they were before the drop.
 fn track_drag(app: &AppHandle, ctx: &egui::Context, before: Option<Before>) {
+    settle_area_moves(app);
     let dragged = app.workbench_mut().dragged(ctx);
     if let Some((dragged, from, pointer)) = dragged {
         let started = app.workbench_mut().dragging.is_none();
