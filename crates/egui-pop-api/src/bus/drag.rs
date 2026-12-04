@@ -988,6 +988,32 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
     }
 }
 
+/// What a window last painted of a drag ([`shown`]): its ghost, and the
+/// verdict of the target it hovered (its id), for tests and agents.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GhostShown {
+    pub ghost: Ghost,
+    pub verdict: Option<Verdict>,
+    pub target: Option<String>,
+}
+
+/// The ghost the window being drawn (`ctx`'s viewport) showed at the end
+/// of its last pass, while a drag is in progress; `None` once it ended.
+///
+/// <div class="warning">Experimental: may change in any release
+/// (docs/stability.md).</div>
+pub fn shown(ctx: &Context) -> Option<GhostShown> {
+    if !active(ctx) {
+        return None;
+    }
+    ctx.data(|d| d.get_temp::<Arc<GhostShown>>(Id::unique("egui_pop.drag.shown")))
+        .map(|s| (*s).clone())
+}
+
 /// What a window paints of the drag at the end of its pass.
 struct Shown {
     at: Pos2,
@@ -1010,6 +1036,16 @@ impl Shown {
         if let Some(t) = &self.over {
             paint_target(&painter, t.rect, t.refusal.is_some());
         }
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                Id::unique("egui_pop.drag.shown"),
+                Arc::new(GhostShown {
+                    ghost: self.ghost.clone(),
+                    verdict,
+                    target: self.over.as_ref().map(|t| t.id.clone()),
+                }),
+            );
+        });
         let ghost = paint_ghost(&painter, self.at, &self.ghost, verdict);
         // The reason at once; the title once the symbol had its moment.
         let hint = self.over.as_ref().and_then(|t| match &t.refusal {
