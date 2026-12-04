@@ -303,6 +303,8 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
     if changed {
         app.note_layout("workbench.window_areas");
     }
+    // A tab dropped in, out of or between the windows' areas: its step.
+    super::settle_area_moves(app);
 }
 
 /// A strip's breadth: the kit's grip, widened to an icon's cell.

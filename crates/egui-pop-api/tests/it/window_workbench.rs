@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 use bus_contract::ListenOpts;
 use egui::ViewportId;
 use egui_pop_api::bus::{OpenPlace, PanelHome, PanelHomeArea, PanelOpenAsk};
+use egui_pop_api::steps::Before;
 use egui_pop_api::windows::{WindowId, WindowSpec};
-use egui_pop_api::workbench::Change;
+use egui_pop_api::workbench::{Change, STEP_MOVE};
 use egui_pop_api::{App, Ctx, Plugin, PluginError};
 use egui_pop_model::ids::{PanelId, PluginId};
 use egui_pop_model::layout::{DormantPlace, Layout, Node};
@@ -530,4 +531,133 @@ fn a_tab_moved_to_another_window_keeps_its_place_after_a_reload() {
     assert_eq!(place(&m, &OUTLINE), at("c", Area::Bottom));
     let names = m.names(vc);
     assert!(names.iter().any(|n| n == "Outline"), "{names:?}");
+}
+
+/// Watches the `workbench.move` steps: keeps each one's arguments, and
+/// vetoes the outline's moves when asked to.
+struct Watch {
+    veto: bool,
+    moves: Arc<Mutex<Vec<serde_json::Value>>>,
+}
+
+impl Plugin for Watch {
+    fn id(&self) -> PluginId {
+        PluginId::from_static("watch")
+    }
+
+    fn connect(&mut self, ctx: &mut Ctx<'_>) -> Result<(), PluginError> {
+        let (veto, moves) = (self.veto, self.moves.clone());
+        ctx.before(STEP_MOVE, move |_, args| {
+            moves.lock().unwrap().push(args.clone());
+            if veto && args["panel"] == OUTLINE.as_str() {
+                Before::Veto("the outline stays".into())
+            } else {
+                Before::Go
+            }
+        });
+        Ok(())
+    }
+}
+
+/// The demo's panels, with the moves watched (and the outline's vetoed).
+fn watched(veto: bool) -> (MultiWindow, Arc<Mutex<Vec<serde_json::Value>>>) {
+    let moves = Arc::new(Mutex::new(Vec::new()));
+    let seen = moves.clone();
+    let m = MultiWindow::new(move |ctx| {
+        App::builder()
+            .plugin(Demo)
+            .plugin(Watch { veto, moves: seen })
+            .build(ctx)
+            .unwrap()
+    });
+    (m, moves)
+}
+
+/// Window B with the outline on its end side and the notices at its
+/// bottom, both drawn.
+fn b_with_two_areas(m: &mut MultiWindow) -> ViewportId {
+    let vb = open_window(m, "b");
+    m.app().open_panel(ask(&OUTLINE).origin("b")).unwrap();
+    m.app().open_panel(ask(&NOTICES).origin("b")).unwrap();
+    for _ in 0..2 {
+        m.root_pass();
+        m.window_pass(vb);
+    }
+    vb
+}
+
+/// Drags the outline's tab onto the notices' body, in window B.
+fn drag_outline_to_bottom(m: &mut MultiWindow, vb: ViewportId) {
+    let (tab, _) = m.node(vb, "Outline").expect("the outline's tab in B");
+    let (body, _) = m.node(vb, "notices body").expect("the notices in B");
+    let (from, to) = (tab.center(), body.center());
+    send(m, vb, egui::Event::PointerMoved(from));
+    send(m, vb, button(from, true));
+    for i in 1..=8 {
+        let at = from + (to - from) * (i as f32 / 8.0);
+        send(m, vb, egui::Event::PointerMoved(at));
+    }
+    send(m, vb, button(to, false));
+    for _ in 0..3 {
+        m.window_pass(vb);
+        m.root_pass();
+    }
+}
+
+#[test]
+fn a_plugin_vetoes_a_tab_dropped_in_another_windows_area() {
+    let (mut m, moves) = watched(true);
+    m.hide_positions();
+    let (vb, vc) = b_and_c(&mut m);
+    moves.lock().unwrap().clear();
+    drag_outline_into_c(&mut m, vb, vc);
+    // Its step was asked, and vetoed: back in B, C's bottom as it was.
+    let asked = moves.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["window"], "c");
+    assert_eq!(asked[0]["area"], "bottom");
+    assert_eq!(place(&m, &OUTLINE), at("b", Area::EndSide));
+    assert_eq!(place(&m, &NOTICES), at("c", Area::Bottom));
+    m.window_pass(vb);
+    m.window_pass(vc);
+    m.window_pass(vb);
+    assert!(m.names(vb).iter().any(|n| n == "Outline"));
+    assert!(!m.names(vc).iter().any(|n| n == "Outline"));
+}
+
+#[test]
+fn a_tab_dropped_in_another_windows_area_is_one_move_step() {
+    let (mut m, moves) = watched(false);
+    m.hide_positions();
+    let (vb, vc) = b_and_c(&mut m);
+    moves.lock().unwrap().clear();
+    drag_outline_into_c(&mut m, vb, vc);
+    let asked = moves.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(place(&m, &OUTLINE), at("c", Area::Bottom));
+}
+
+#[test]
+fn a_plugin_vetoes_a_move_between_one_windows_areas() {
+    let (mut m, moves) = watched(true);
+    let vb = b_with_two_areas(&mut m);
+    moves.lock().unwrap().clear();
+    drag_outline_to_bottom(&mut m, vb);
+    let asked = moves.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["window"], "b");
+    assert_eq!(asked[0]["area"], "bottom");
+    assert_eq!(place(&m, &OUTLINE), at("b", Area::EndSide));
+}
+
+#[test]
+fn a_move_between_one_windows_areas_is_one_move_step() {
+    let (mut m, moves) = watched(false);
+    let vb = b_with_two_areas(&mut m);
+    moves.lock().unwrap().clear();
+    drag_outline_to_bottom(&mut m, vb);
+    let asked = moves.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(place(&m, &OUTLINE), at("b", Area::Bottom));
+    assert_eq!(place(&m, &NOTICES), at("b", Area::Bottom));
 }
