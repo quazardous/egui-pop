@@ -705,9 +705,8 @@ dependencies = [
 
 [[package]]
 name = "bus-kernel"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1b82a37aef8444edc20b2624beb728f4eb9d6767e94c7e662484fb71815ce7b"
+version = "0.4.1"
+source = "git+https://github.com/quazardous/bus-kernel?rev=56b87fc39e96e819a1c1cc8e031728a08f1b530a#56b87fc39e96e819a1c1cc8e031728a08f1b530a"
 dependencies = [
  "bus-contract",
  "bus-contract-crossing",

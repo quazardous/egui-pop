@@ -2958,7 +2958,14 @@ impl AppHandle {
                 // Its edit areas are inert while what it shows is not
                 // current (`pop.panel.state` stale, updating or failed).
                 let inert = self.panel_state(id.as_str()) != crate::bus::PanelState::Ready;
+                // The window of the layout holding it, for the drawing scope.
+                let window = self
+                    .try_workbench()
+                    .and_then(|w| w.layout.window_of(id).map(|a| a.panel.clone()));
                 egui_pop_core::areas::scope(ui, id.as_str(), inert, |ui| {
+                    // What runs while it draws knows it (`bus::drawing_panel`).
+                    let _drawing =
+                        crate::bus::drawing::Drawing::enter(self, id, window, ui.ctx().viewport_id());
                     fault::boundary_reporting(
                         ui,
                         "panel",
