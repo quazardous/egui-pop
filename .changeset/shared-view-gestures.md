@@ -1,6 +1,6 @@
 ---
 egui-pop-core: minor
-egui-pop-viewport: minor
+egui-pop-viewport: major
 egui-pop-views: major
 egui-pop: major
 ---
@@ -9,4 +9,4 @@ The library's comparison and the image viewport share one implementation of thei
 
 Breaking, in `egui_pop_views::library::compare`: `PaneView` and `MAX_ZOOM` are gone; `CompareState::view` returns an `egui_pop_core::pointer::view::View` (and `CompareState::set_view` sets one); `Pane` has a `size` field, the image's size in pixels (`Pane::size`, what 100 % is counted against; by default the thumbnail's).
 
-The view model (`View`, `Zoom`, `Mapping`, the zoom ladder) and the image canvas's gestures (`CanvasGestures`, `Cause`, `Phase`, and `pan`, `click`, `double_click`, `wheel` and `keys` over a `ZoomPan`) now live in `egui_pop_core::pointer::view`; `egui_pop_viewport::view`, `gestures::Gestures`, `Cause` and `Phase` re-export them, unchanged.
+Breaking, in `egui_pop_viewport`: its view model and gestures are now re-exports of `egui_pop_core`'s, a new major for `cargo semver-checks`. The view model (`View`, `Zoom`, `Mapping`, the zoom ladder) and the image canvas's gestures (`CanvasGestures`, `Cause`, `Phase`, and `pan`, `click`, `double_click`, `wheel` and `keys` over a `ZoomPan`) now live in `egui_pop_core::pointer::view`; `egui_pop_viewport::view`, `gestures::Gestures`, `Cause` and `Phase` re-export them, unchanged.
