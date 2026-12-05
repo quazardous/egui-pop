@@ -96,3 +96,6 @@ egui = { workspace = true, features = ["default_fonts"] }
 egui_kittest = { workspace = true }
 # No version: a dev-dependency back up the layers, dropped when published.
 egui-pop-test = { path = "../egui-pop-test" }
+# No version, dropped when published: the gesture table runs the image
+# viewport beside the comparison (tests/compare_gestures.rs).
+egui-pop-viewport = { path = "../egui-pop-viewport" }

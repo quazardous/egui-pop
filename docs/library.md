@@ -311,8 +311,15 @@ own fields.
 one is a loupe filling the surface, two to four sit side by side (four
 in a square), more tile in the grid that shows them the largest (six in
 three columns), up to `max_panes` (four by default, `PANE_LIMIT` at
-most). Ctrl and the wheel zoom around the pointer, a drag pans, a double
-click goes back to fit; synced, every pane follows. Each pane has a
+most). Each pane is an image canvas with the image viewport's own
+gestures (`egui_pop_core::pointer::view`, one implementation for both):
+the wheel, a scroll and a pinch zoom or pan as the pointer profile says,
+a drag pans (any drag with Space held), a click and a double click run
+the profile's view action (`Intent::Leave` for darktable's double
+click), and `+`, `-`, `0`, `1` and `2` zoom the active pane. The zoom
+counts physical pixels per image pixel against `Pane::size` (by default
+the thumbnail's); synced, every pane shows the same `View`, its centre
+at the same place of each photo. Each pane has a
 "best" toggle; the output's `best` is the image the user marked, and the
 application says which one is (`best`) and which one is active
 (`active`, outlined).
@@ -320,9 +327,10 @@ application says which one is (`best`) and which one is active
 The application owns the list; the surface says what the user asked, in
 the output's `intents`: `Intent::Active` (a click, the arrows, Home and
 End), `Intent::Remove` (with `removable(true)`: each pane's close
-button, Delete or Backspace on the active one), `Intent::Add` and
-`Intent::Move`. With `carry(kind, pack, unpack)`, the surface is a
-target of the application's drag session (`egui_pop_api::bus::drag`),
+button, Delete or Backspace on the active one), `Intent::Add`,
+`Intent::Move` and `Intent::Leave`. With `carry(kind, pack, unpack)`,
+the surface is a target of the application's drag session
+(`egui_pop_api::bus::drag`),
 in any of its windows: a payload `unpack` reads images from, let go on
 it, gives `Intent::Add` with the place shown by a bar while over it; a
 pane's name drags its image out as `pack` makes it, let go over nothing
@@ -398,7 +406,7 @@ No code was taken from either crate.
 - No drag and drop of images out of the grid (to a collection, to
   reorder); a drag draws the rubber band.
 - The rubber band does not scroll the grid when it reaches an edge.
-- The comparison zooms with Ctrl and the wheel only (no keys), and draws
-  the thumbnail it is given: the application gives larger ones for it.
+- The comparison draws the thumbnail it is given, whatever the zoom: the
+  application gives larger ones for it.
 - Stacks are one level deep, and their members must follow their top
   image in the application's order.

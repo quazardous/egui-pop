@@ -3,13 +3,20 @@
 //! their count (four in a square, six in three columns), with their zoom
 //! and pan synced (an option), an active image and a "best" marker.
 //!
-//! Each pane zooms around the pointer and pans as the pointer profile says
-//! for the image canvas, through the same wheel path as the image viewport
-//! (`egui_pop_core::pointer::view`: the wheel alone zooms with darktable's
-//! profile, Ctrl and the wheel with the default one), pans by dragging,
-//! and goes back to fit on a double click. Synced, every pane follows by
-//! the same motion in points, so the image point under the pointer stays
-//! under it in every pane, whatever each photo's shape.
+//! Each pane is an image canvas with the image viewport's own gestures,
+//! implemented once (`egui_pop_core::pointer::view`) and read from the
+//! pointer profile in force: the wheel, a scroll and a pinch zoom around
+//! the pointer or pan (the wheel alone zooms with darktable's profile,
+//! Alt and the wheel with Photoshop's, where Ctrl and the wheel pan
+//! sideways, Ctrl and the wheel with the default one), a drag pans (any
+//! drag with Space held), a click and a double click run the profile's
+//! view action (darktable's middle click cycles 100 %, 200 % and fit;
+//! its double click asks to leave, [`Intent::Leave`]), and with the
+//! keyboard `+` and `-` step the zoom, `0` fits, `1` shows 100 % and `2`
+//! 200 % in the active pane. The zoom counts physical pixels per image
+//! pixel as in the viewport ([`View`]): it goes below fit and the wheel
+//! stops at 100 %. Synced, every pane shows the same [`View`], its centre
+//! taken to the same place of each photo, whatever its size.
 //!
 //! The application owns the list of images: the surface says what the
 //! user asked for, as [`Intent`]s in [`CompareOutput::intents`]: a pane
@@ -71,14 +78,15 @@
 //! ```
 
 use egui::{
-    Align2, Color32, EventFilter, Id, Key as EKey, PointerButton, Pos2, Rect, Response, Role,
-    Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, EventFilter, Id, Key as EKey, Rect, Response, Role, Sense, Stroke, StrokeKind,
+    TextStyle, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_pop_core::icon::Icon;
 use egui_pop_core::kit::{self, Corners, Kit, KitCx, Part, State};
-use egui_pop_core::model::pointer::SCOPE_IMAGE;
 use egui_pop_core::placeholder::SkeletonTokens;
-use egui_pop_core::pointer::view::{self as view_input, ViewGestures, ViewWheel};
+use egui_pop_core::pointer::view::{
+    self as canvas, Cause, GestureState, Mapping, Phase, View, Zoom, ZoomPan,
+};
 use egui_pop_core::pointer::{DragKind, drag_cursor};
 use egui_pop_core::strings::{tr, tr_args};
 use egui_pop_core::theme::Tokens;
@@ -93,14 +101,14 @@ use crate::strings as s;
 pub const MAX_PANES: usize = 4;
 /// The most panes a comparison can show ([`CompareView::max_panes`]).
 pub const PANE_LIMIT: usize = 16;
-/// The highest zoom, relative to fit.
-pub const MAX_ZOOM: f32 = 32.0;
-
 /// One image to compare.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pane<K> {
     pub key: K,
     pub label: String,
+    /// The image's size in pixels, what 100 % shows one screen pixel per
+    /// pixel of ([`Pane::size`]); unknown, the thumbnail's.
+    pub size: Option<[u32; 2]>,
 }
 
 impl<K> Pane<K> {
@@ -108,34 +116,33 @@ impl<K> Pane<K> {
         Pane {
             key,
             label: label.into(),
+            size: None,
         }
+    }
+
+    /// The image's size in pixels (its zoom is counted against it; by
+    /// default the thumbnail's).
+    pub fn size(mut self, size: [u32; 2]) -> Pane<K> {
+        self.size = Some(size);
+        self
     }
 }
 
-/// A view of one pane: its zoom (1 is fit) and where its image's centre
-/// is from the pane's centre, in the pane's widths and heights times the
-/// zoom (the same for every photo, so synced panes move together).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PaneView {
-    pub zoom: f32,
-    pub pan: Vec2,
-}
-
-impl Default for PaneView {
-    fn default() -> Self {
-        PaneView {
-            zoom: 1.0,
-            pan: Vec2::ZERO,
-        }
-    }
+/// The view all panes share when synced, and the size of the image it
+/// was set on (its centre goes to the same place of each photo).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Shared {
+    view: View,
+    size: Option<[f64; 2]>,
 }
 
 /// The comparison's state: one view shared by every pane when synced,
-/// else one per pane, by the pane's place.
+/// else one per pane, by the pane's place; and each pane's gestures.
 #[derive(Clone, Debug, Default)]
 pub struct CompareState {
-    shared: PaneView,
-    panes: Vec<PaneView>,
+    shared: Shared,
+    panes: Vec<View>,
+    gestures: Vec<GestureState>,
 }
 
 impl CompareState {
@@ -143,13 +150,63 @@ impl CompareState {
         Self::default()
     }
 
-    /// Pane `i`'s view (the shared one when synced).
-    pub fn view(&self, i: usize, synced: bool) -> PaneView {
+    /// Pane `i`'s view (the shared one when synced, on the image it was
+    /// last changed on).
+    pub fn view(&self, i: usize, synced: bool) -> View {
         if synced {
-            self.shared
+            self.shared.view
         } else {
             self.panes.get(i).copied().unwrap_or_default()
         }
+    }
+
+    /// Sets pane `i`'s view (the shared one when synced: every pane then
+    /// shows it as it is).
+    pub fn set_view(&mut self, i: usize, synced: bool, view: View) {
+        if synced {
+            self.shared = Shared { view, size: None };
+        } else {
+            *self.view_mut(i) = view;
+        }
+    }
+
+    /// Pane `i`'s view on its image of `size` pixels: the shared one
+    /// with its centre at the same place of this photo.
+    fn view_on(&self, i: usize, synced: bool, size: [f64; 2]) -> View {
+        if !synced {
+            return self.view(i, false);
+        }
+        let Shared { view, size: from } = self.shared;
+        match (view.zoom, from) {
+            (Zoom::Px(_), Some(from)) if from != size && from[0] > 0.0 && from[1] > 0.0 => View {
+                zoom: view.zoom,
+                center: [
+                    view.center[0] / from[0] * size[0],
+                    view.center[1] / from[1] * size[1],
+                ],
+            },
+            _ => view,
+        }
+    }
+
+    /// Pane `i` changed its view, on its image of `size` pixels.
+    fn store(&mut self, i: usize, synced: bool, view: View, size: [f64; 2]) {
+        if synced {
+            self.shared = Shared {
+                view,
+                size: Some(size),
+            };
+        } else {
+            *self.view_mut(i) = view;
+        }
+    }
+
+    fn gesture_mut(&mut self, i: usize) -> &mut GestureState {
+        let i = i.min(PANE_LIMIT - 1);
+        if self.gestures.len() <= i {
+            self.gestures.resize(i + 1, GestureState::default());
+        }
+        &mut self.gestures[i]
     }
 
     /// Every pane back to fit.
@@ -163,13 +220,19 @@ impl CompareState {
         if i < self.panes.len() {
             self.panes.remove(i);
         }
+        if i < self.gestures.len() {
+            self.gestures.remove(i);
+        }
     }
 
     /// A pane was put in the list at `i`, at fit: the views of those
     /// from there on follow their panes.
     pub fn inserted(&mut self, i: usize) {
         if i < self.panes.len() {
-            self.panes.insert(i, PaneView::default());
+            self.panes.insert(i, View::default());
+        }
+        if i < self.gestures.len() {
+            self.gestures.insert(i, GestureState::default());
         }
     }
 
@@ -178,21 +241,17 @@ impl CompareState {
         let view = self.view(from, false);
         self.removed(from);
         self.inserted(to);
-        if view != PaneView::default() {
-            *self.view_mut(to, false) = view;
+        if view != View::default() {
+            *self.view_mut(to) = view;
         }
     }
 
-    fn view_mut(&mut self, i: usize, synced: bool) -> &mut PaneView {
-        if synced {
-            &mut self.shared
-        } else {
-            let i = i.min(PANE_LIMIT - 1);
-            if self.panes.len() <= i {
-                self.panes.resize(i + 1, PaneView::default());
-            }
-            &mut self.panes[i]
+    fn view_mut(&mut self, i: usize) -> &mut View {
+        let i = i.min(PANE_LIMIT - 1);
+        if self.panes.len() <= i {
+            self.panes.resize(i + 1, View::default());
         }
+        &mut self.panes[i]
     }
 }
 
@@ -208,6 +267,10 @@ pub enum Intent<K> {
     /// `at` (the count of panes: after the last one). Images already
     /// compared are left out.
     Add { keys: Vec<K>, at: usize },
+    /// The pointer profile's "leave the view" on this image's pane
+    /// (darktable's double click): the application may leave the
+    /// comparison, as it leaves the image viewport.
+    Leave { key: K },
     /// This image goes out of the comparison: its pane's close button,
     /// Delete or Backspace on the active pane, its pane dragged out and
     /// let go over nothing.
@@ -408,8 +471,11 @@ impl<K: Key> CompareView<K> {
             .as_ref()
             .and_then(|a| panes.iter().position(|p| p.key == *a));
         let small = TextStyle::Small.resolve(ui.style());
-        // The image canvas's gestures, as in the image viewport.
-        let gestures = ViewGestures::from_map(&egui_pop_core::pointer::map(ui.ctx()), SCOPE_IMAGE);
+        // The image canvas's gestures, the image viewport's own.
+        let gestures = canvas::canvas_gestures(ui.ctx());
+        let ppp = ui.ctx().pixels_per_point();
+        // Each pane's image size and room, for the keys after the panes.
+        let mut rooms: Vec<([f64; 2], Rect)> = Vec::with_capacity(panes.len());
         let mut best = None;
         let mut intents = Vec::new();
         let mut focus_within = surface.has_focus();
@@ -445,17 +511,56 @@ impl<K: Key> CompareView<K> {
                 },
             );
             let pane_box = *kit.compare_pane.style(pane_state);
-            let px = (area.width().max(area.height()) * ui.ctx().pixels_per_point()) as u32;
+            let px = (area.width().max(area.height()) * ppp) as u32;
             let thumb = source.thumb(&pane.key, px);
-            let size = match thumb {
-                Thumb::Ready { size, .. } => size,
-                _ => [3, 2],
+            let room = area.shrink(t.space.xs);
+            // The image's size: given, else the thumbnail's; unknown (on
+            // its way), a 3:2 placeholder's fitted in the pane, so the
+            // gestures already work.
+            let known = pane.size.or(match thumb {
+                Thumb::Ready { size, .. } => Some(size),
+                _ => None,
+            });
+            let image = match known {
+                Some(s) => [f64::from(s[0]), f64::from(s[1])],
+                None => {
+                    let fit = crate::library::fitted(room, [3, 2]).size() * ppp;
+                    [f64::from(fit.x.max(1.0)), f64::from(fit.y.max(1.0))]
+                }
             };
-            let inner = area.shrink(t.space.xs).size();
-            let fit = crate::library::fitted(area.shrink(t.space.xs), size);
-            let v = state.view(i, self.synced);
-            let drawn =
-                Rect::from_center_size(area.center() + v.pan * inner * v.zoom, fit.size() * v.zoom);
+            // A pane is an image canvas: the image viewport's gestures,
+            // on its view.
+            let pr = ui.interact(area, id.with(("pane", i)), Sense::click_and_drag());
+            drag_cursor(&pr, DragKind::Pan);
+            let pane_name = pane.label.clone();
+            pr.widget_info(move || {
+                WidgetInfo::selected(Role::ListItem, true, is_active, &pane_name)
+            });
+            focus_within |= pr.has_focus();
+            if (pr.clicked() || pr.gained_focus()) && !is_active {
+                intents.push(Intent::Active {
+                    key: pane.key.clone(),
+                });
+            }
+            if pr.clicked() {
+                surface.request_focus();
+            }
+            rooms.push((image, room));
+            let mut target = PaneCanvas::new(state, i, self.synced, image, room, ppp);
+            let pan_key = canvas::pan_key_held(ui, &pr, &gestures);
+            canvas::pan(ui, &pr, &gestures, pan_key, &mut target);
+            canvas::double_click(ui, &pr, &gestures, &mut target);
+            if !pan_key {
+                canvas::click(ui, &pr, &gestures, &mut target);
+            }
+            canvas::wheel(ui, &pr, &gestures, &mut target);
+            let (m, leave) = target.finish();
+            if leave {
+                intents.push(Intent::Leave {
+                    key: pane.key.clone(),
+                });
+            }
+            let drawn = m.image_rect_to_screen([0.0, 0.0, image[0], image[1]]);
             match thumb {
                 Thumb::Ready { texture, .. } => {
                     painter.image(
@@ -476,63 +581,6 @@ impl<K: Key> CompareView<K> {
                         Rect::from_center_size(area.center(), vec2(side, side)),
                         t.text.muted,
                     );
-                }
-            }
-            // Zoom around the pointer, pan by dragging, fit on a double
-            // click; a click makes the pane active.
-            let pr = ui.interact(area, id.with(("pane", i)), Sense::click_and_drag());
-            drag_cursor(&pr, DragKind::Pan);
-            let pane_name = pane.label.clone();
-            pr.widget_info(move || {
-                WidgetInfo::selected(Role::ListItem, true, is_active, &pane_name)
-            });
-            focus_within |= pr.has_focus();
-            if (pr.clicked() || pr.gained_focus()) && !is_active {
-                intents.push(Intent::Active {
-                    key: pane.key.clone(),
-                });
-            }
-            if pr.clicked() {
-                surface.request_focus();
-            }
-            let drag_id = id.with(("drag", i));
-            if pr.double_clicked() {
-                *state.view_mut(i, self.synced) = PaneView::default();
-            } else if pr.dragged() && pans(&pr, &gestures, ui.input(|i| i.modifiers)) {
-                // From where the press was, whole: no motion lost to the
-                // drag threshold, no error piling up frame after frame.
-                let (origin, now) =
-                    ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos()));
-                if let (Some(origin), Some(now)) = (origin, now) {
-                    let v = state.view_mut(i, self.synced);
-                    let (start, from) = ui
-                        .data(|d| d.get_temp::<(PaneView, Pos2)>(drag_id))
-                        .unwrap_or((*v, origin));
-                    ui.data_mut(|d| d.insert_temp(drag_id, (start, from)));
-                    v.pan = start.pan + (now - from) / (inner * start.zoom);
-                }
-            } else {
-                ui.data_mut(|d| d.remove::<(PaneView, Pos2)>(drag_id));
-            }
-            if let Some(m) = pr.hover_pos() {
-                let steps = view_input::view_wheel(ui.ctx(), &gestures);
-                let changed = !steps.is_empty();
-                let v = state.view_mut(i, self.synced);
-                for step in steps {
-                    match step {
-                        ViewWheel::Zoom { points, .. } => zoom_at(
-                            v,
-                            area.center(),
-                            inner,
-                            m,
-                            view_input::wheel_factor(points) as f32,
-                        ),
-                        ViewWheel::Pan(d) => v.pan += d / (inner * v.zoom),
-                    }
-                }
-                if changed && pr.dragged() {
-                    // A drag going on starts again from here.
-                    ui.data_mut(|d| d.insert_temp(drag_id, (*v, m)));
                 }
             }
             // The caption: the image's name, and the handle a pane is
@@ -648,6 +696,13 @@ impl<K: Key> CompareView<K> {
             }
         }
         if focus_within {
+            // The zoom keys, on the active pane (the first without one).
+            let at = active.unwrap_or(0);
+            if let Some((image, room)) = rooms.get(at) {
+                let mut target = PaneCanvas::new(state, at, self.synced, *image, *room, ppp);
+                canvas::keys(ui, &gestures, false, &mut target);
+                let _ = target.finish();
+            }
             keys(ui, id, panes, &areas, active, self.removable, &mut intents);
         }
         #[cfg(feature = "api")]
@@ -921,51 +976,79 @@ mod carry {
         }
     }
 }
-/// Whether a drag on a pane pans, as the profile says (any button it
-/// binds a pan drag to).
-fn pans(r: &Response, g: &ViewGestures, modifiers: egui::Modifiers) -> bool {
-    [
-        PointerButton::Primary,
-        PointerButton::Middle,
-        PointerButton::Secondary,
-    ]
-    .into_iter()
-    .any(|b| r.dragged_by(b) && g.drag_pans(b, modifiers))
+/// One pane as an image canvas for the shared gestures: its view on its
+/// image, written back to the comparison's state when it changes.
+struct PaneCanvas<'a> {
+    state: &'a mut CompareState,
+    i: usize,
+    synced: bool,
+    view: View,
+    mapping: Mapping,
+    gesture: GestureState,
+    changed: bool,
+    leave: bool,
 }
 
-/// Zooms a view by `factor` keeping the point under `at` still; `unit`
-/// is the pane's size, [`PaneView::pan`]'s unit.
-fn zoom_at(v: &mut PaneView, center: Pos2, unit: Vec2, at: Pos2, factor: f32) {
-    let z0 = v.zoom;
-    let z1 = (z0 * factor).clamp(1.0, MAX_ZOOM);
-    let c0 = center + v.pan * unit * z0;
-    let c1 = at + (c0 - at) * (z1 / z0);
-    v.zoom = z1;
-    v.pan = if z1 <= 1.0 {
-        Vec2::ZERO
-    } else {
-        (c1 - center) / (unit * z1)
-    };
+impl<'a> PaneCanvas<'a> {
+    fn new(
+        state: &'a mut CompareState,
+        i: usize,
+        synced: bool,
+        image: [f64; 2],
+        room: Rect,
+        ppp: f32,
+    ) -> Self {
+        let view = state.view_on(i, synced, image);
+        let gesture = *state.gesture_mut(i);
+        PaneCanvas {
+            state,
+            i,
+            synced,
+            view,
+            mapping: Mapping::new(&view, image, room, ppp),
+            gesture,
+            changed: false,
+            leave: false,
+        }
+    }
+
+    /// Writes the view back; the mapping it is drawn with, and whether
+    /// the profile asked to leave.
+    fn finish(self) -> (Mapping, bool) {
+        *self.state.gesture_mut(self.i) = self.gesture;
+        if self.changed {
+            self.state
+                .store(self.i, self.synced, self.view, self.mapping.image);
+        }
+        (self.mapping, self.leave)
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl ZoomPan for PaneCanvas<'_> {
+    fn view(&self) -> View {
+        self.view
+    }
 
-    #[test]
-    fn zooming_keeps_the_point_under_the_pointer() {
-        let mut v = PaneView::default();
-        let center = pos2(100.0, 100.0);
-        let fit = vec2(200.0, 100.0);
-        let at = pos2(150.0, 120.0);
-        // The image point under `at`, in fitted units, before and after.
-        let point = |v: &PaneView| (at - (center + v.pan * fit * v.zoom)) / (fit * v.zoom);
-        let before = point(&v);
-        zoom_at(&mut v, center, fit, at, 2.0);
-        assert_eq!(v.zoom, 2.0);
-        let after = point(&v);
-        assert!((before - after).length() < 1e-5, "{before:?} {after:?}");
-        zoom_at(&mut v, center, fit, at, 0.1);
-        assert_eq!(v, PaneView::default(), "back to fit, centred");
+    fn mapping(&self) -> Mapping {
+        self.mapping
+    }
+
+    fn gesture(&mut self) -> &mut GestureState {
+        &mut self.gesture
+    }
+
+    fn change(&mut self, to: View, _: Cause, phase: Phase) -> bool {
+        if to == self.view && phase != Phase::Cancel {
+            return false;
+        }
+        self.view = to;
+        let m = self.mapping;
+        self.mapping = Mapping::new(&to, m.image, m.rect, m.ppp);
+        self.changed = true;
+        true
+    }
+
+    fn leave(&mut self) {
+        self.leave = true;
     }
 }

@@ -1,15 +1,17 @@
 //! The comparison's zoom and pan driven as a user would (kittest): the
-//! wheel does what it does in the image viewport (one wheel path, the
-//! pointer profile's), and synced panes move together, the image point
-//! under the pointer staying under it in every pane, whatever the
-//! photos' shapes and the panes' sizes.
+//! wheel does what it does in the image viewport (one gesture
+//! implementation, the pointer profile's), and synced panes move
+//! together: photos of one size show the same point, the image point
+//! under the pointer staying under it, and photos of other sizes the same
+//! place of each photo (tests/compare_gestures.rs checks each gesture
+//! against the image viewport).
 
 use egui::{Event, Modifiers, MouseWheelUnit, Pos2, Rect, TextureId, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use egui_pop_core::model::pointer::{self, PointerMap};
 // The image viewport's own zoom factor per wheel motion.
-use egui_pop_core::pointer::view::wheel_factor;
+use egui_pop_core::pointer::view::{Zoom, wheel_factor};
 use egui_pop_views::library::compare::{CompareState, CompareView, Pane};
 use egui_pop_views::library::grid::{Thumb, ThumbSource};
 
@@ -100,11 +102,12 @@ fn the_wheel_zooms_a_pane_as_it_zooms_the_image_viewport() {
     use_profile(&h, "darktable");
     h.run();
     let at = pane(&h, 0).center() + vec2(30.0, 10.0);
+    let w0 = image(&h, 0).width();
     wheel(&mut h, at, 2.0, Modifiers::NONE);
     let want = wheel_factor(points(&h, 2.0)) as f32;
-    let got = h.state().state.view(0, true).zoom;
+    let got = image(&h, 0).width() / w0;
     assert!(
-        (got - want).abs() < 1e-4,
+        (got - want).abs() < 2e-2,
         "the wheel alone zooms by the viewport's factor: {got} != {want}"
     );
 
@@ -112,21 +115,24 @@ fn the_wheel_zooms_a_pane_as_it_zooms_the_image_viewport() {
     let mut h = harness(vec![[3000, 2000], [3000, 2000]], vec2(800.0, 400.0));
     use_profile(&h, pointer::DEFAULT_PROFILE);
     h.run();
+    let w0 = image(&h, 0).width();
     wheel(&mut h, at, 2.0, Modifiers::NONE);
-    assert_eq!(
-        h.state().state.view(0, true).zoom,
-        1.0,
+    assert!(
+        (image(&h, 0).width() - w0).abs() < 0.5,
         "the wheel alone pans"
     );
     wheel(&mut h, at, 2.0, Modifiers::COMMAND);
-    let got = h.state().state.view(0, true).zoom;
-    assert!((got - want).abs() < 1e-4, "Ctrl+wheel: {got} != {want}");
+    let got = image(&h, 0).width() / w0;
+    assert!((got - want).abs() < 2e-2, "Ctrl+wheel: {got} != {want}");
 }
 
 /// Zooms in, drags `steps` times over pane 0, and checks that in every
-/// pane the image point under the pointer (at the same place in each
-/// pane) stayed under it within half a point, and that photos of the same
-/// shape show the same point.
+/// pane of a photo the size of pane 0's the image point under the pointer
+/// (at the same place in each pane) stayed under it
+/// (half a pixel each way: the image's origin lies on a whole pixel)
+/// and is the same point, and that every other pane shows the same place
+/// of its photo at its centre (one view for all, its centre taken
+/// to each photo's size).
 fn synced_drag_keeps_every_pane_under_the_pointer(photos: Vec<[u32; 2]>, size: Vec2) {
     let n = photos.len();
     let same: Vec<[u32; 2]> = photos.clone();
@@ -135,8 +141,9 @@ fn synced_drag_keeps_every_pane_under_the_pointer(photos: Vec<[u32; 2]>, size: V
     h.run();
     let a0 = pane(&h, 0);
     let p = a0.center() + vec2(a0.width() * 0.2, -a0.height() * 0.15);
+    let w0 = image(&h, 0).width();
     wheel(&mut h, p, 6.0, Modifiers::COMMAND);
-    assert!(h.state().state.view(0, true).zoom > 1.2, "zoomed in");
+    assert!(image(&h, 0).width() > w0 * 1.2, "zoomed in");
 
     // The image point (0..1 across the photo) under `at`'s place in pane
     // `j`.
@@ -172,21 +179,39 @@ fn synced_drag_keeps_every_pane_under_the_pointer(photos: Vec<[u32; 2]>, size: V
     h.run();
 
     for j in 0..n {
+        if same[j] != same[0] {
+            continue;
+        }
         let (uv, img) = under(&h, j, at);
         let off = ((uv - before[j]) * img).length();
+        // The image's origin lies on a whole pixel, as in the image
+        // viewport: half a pixel each way at most.
         assert!(
-            off < 0.5,
+            off < 0.75,
             "pane {j} ({:?}) drifted {off} pt from the pointer after {steps} drags",
             same[j]
         );
     }
+    // The place of the photo at the pane's centre (0..1 across it).
+    let centred = |h: &Harness<'_, Bench>, j: usize| {
+        let r = image(h, j);
+        ((pane(h, j).center() - r.min) / r.size(), r.size())
+    };
+    let (c0, _) = centred(&h, 0);
     for j in 1..n {
+        let (cj, img) = centred(&h, j);
+        let off = ((cj - c0) * img).length();
+        assert!(
+            off < 1.0,
+            "pane {j} ({:?}) shows the same place of its photo: {off} pt apart",
+            same[j]
+        );
         if same[j] == same[0] {
             let (a, img) = under(&h, 0, at);
             let (b, _) = under(&h, j, at);
             let off = ((a - b) * img).length();
             assert!(
-                off < 0.5,
+                off < 0.75,
                 "panes 0 and {j} show the same point: {off} pt apart"
             );
         }
@@ -236,4 +261,43 @@ fn a_drag_follows_the_pointer_from_the_press() {
         (moved - vec2(40.0, 0.0)).length() < 0.5,
         "the image moved {moved:?} for a 40 pt drag"
     );
+}
+
+/// No thumbnail yet.
+struct Pending;
+
+impl ThumbSource<u64> for Pending {
+    fn thumb(&self, _: &u64, _: u32) -> Thumb {
+        Thumb::Pending { average: None }
+    }
+}
+
+#[test]
+fn a_pane_whose_image_is_on_its_way_already_zooms() {
+    let mut h = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut CompareState| {
+                let panes = [Pane::new(0u64, "P0")];
+                let _ = CompareView::new("compare").show(ui, state, &panes, &Pending);
+            },
+            CompareState::new(),
+        );
+    h.run();
+    use_profile_ctx(&h.ctx, "darktable");
+    h.run();
+    let at = h.get_by_label("P0").rect().center();
+    h.event(Event::PointerMoved(at));
+    h.run();
+    h.event(Event::Zoom(2.0));
+    h.run();
+    assert!(
+        matches!(h.state().view(0, true).zoom, Zoom::Px(_)),
+        "{:?}",
+        h.state().view(0, true)
+    );
+}
+
+fn use_profile_ctx(ctx: &egui::Context, id: &str) {
+    egui_pop_core::pointer::set_map(ctx, PointerMap::from_profile(pointer::profile(id).unwrap()));
 }

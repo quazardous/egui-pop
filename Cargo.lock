@@ -1795,6 +1795,7 @@ dependencies = [
  "egui-pop-core",
  "egui-pop-model",
  "egui-pop-test",
+ "egui-pop-viewport",
  "egui_commonmark",
  "egui_extras",
  "egui_kittest",

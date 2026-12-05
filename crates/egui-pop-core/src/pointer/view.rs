@@ -4,6 +4,12 @@
 //! wheel path every zoomable view reads ([`view_wheel`]), so the same
 //! gesture does the same thing in each.
 //!
+//! The image canvases share more: the view model ([`View`], [`Mapping`],
+//! the zoom ladder) and the gestures themselves ([`CanvasGestures`], run
+//! over a [`ZoomPan`] by [`pan`], [`click`], [`double_click`], [`wheel`]
+//! and [`keys`]), so the image viewport and each pane of the library's
+//! comparison change their view the same way.
+//!
 //! <div class="warning">Experimental: may change in any release
 //! (docs/stability.md).</div>
 
@@ -13,6 +19,17 @@ use super::{MODIFIER_SETS, WheelInput, button, chord_index, index, take_wheel, w
 use crate::model::ids::CommandId;
 use crate::model::keymap::{Button, Pointer};
 use crate::model::pointer::{PointerMap, gesture};
+
+mod canvas;
+mod model;
+
+pub use canvas::{
+    CanvasGestures, Cause, GestureState, Phase, ZoomPan, canvas_gestures, click, click_view,
+    double_click, keys, pan, pan_key_held, set_canvas_gestures, wheel,
+};
+pub use model::{
+    MAX_ZOOM, MIN_ZOOM, Mapping, View, ZOOM_LADDER, Zoom, fit_zoom, wheel_zoom, zoom_in, zoom_out,
+};
 
 /// What a pointer gesture does to a view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
