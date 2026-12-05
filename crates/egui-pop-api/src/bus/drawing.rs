@@ -1,6 +1,6 @@
 //! The panel being drawn: a scope egui-pop holds around each panel's
 //! draw, so what runs inside it (an emit, a listener, an ask, a sink of
-//! the bus's trace tap) knows which panel, window and network it runs
+//! the bus's trace tap) knows which panel, window and topology it runs
 //! for.
 //!
 //! The scope is a thread-local stack, as [`super::asking`] is: a panel
@@ -29,14 +29,14 @@ use egui_pop_model::ids::PanelId;
 
 use crate::app::{AppHandle, WeakApp};
 
-/// Says which network an application puts a panel in
-/// ([`AppHandle::set_panel_network`]): the panel, the window holding it
+/// Says which topology an application puts a panel in
+/// ([`AppHandle::set_panel_topology`]): the panel, the window holding it
 /// ([`DrawingPanel::window`]).
-pub type NetworkOf = dyn Fn(&AppHandle, &PanelId, Option<&PanelId>) -> Option<String>;
+pub type TopologyOf = dyn Fn(&AppHandle, &PanelId, Option<&PanelId>) -> Option<String>;
 
-/// The application's [`NetworkOf`], kept in its locals.
+/// The application's [`TopologyOf`], kept in its locals.
 #[derive(Default)]
-pub(crate) struct Networks(RefCell<Option<Rc<NetworkOf>>>);
+pub(crate) struct Topologies(RefCell<Option<Rc<TopologyOf>>>);
 
 thread_local! {
     /// The panels being drawn on this thread, innermost last.
@@ -82,12 +82,12 @@ impl DrawingPanel {
         self.viewport
     }
 
-    /// The network the application puts it in
-    /// ([`AppHandle::set_panel_network`]); `None` when the application
-    /// says none, or has no networks. Asked when read, not while drawing.
-    pub fn network(&self) -> Option<String> {
+    /// The topology the application puts it in
+    /// ([`AppHandle::set_panel_topology`]); `None` when the application
+    /// says none, or has no topologies. Asked when read, not while drawing.
+    pub fn topology(&self) -> Option<String> {
         let app = self.app.get().ok()?;
-        let of = app.local::<Networks>().0.borrow().clone()?;
+        let of = app.local::<Topologies>().0.borrow().clone()?;
         of(&app, &self.panel, self.window.as_ref())
     }
 
@@ -135,17 +135,17 @@ impl Drop for Drawing {
 }
 
 impl AppHandle {
-    /// Says which network the application puts a panel in, for
-    /// [`DrawingPanel::network`]: given the panel and the window holding
+    /// Says which topology the application puts a panel in, for
+    /// [`DrawingPanel::topology`]: given the panel and the window holding
     /// it, a name of the application's (a group of panels working
     /// together), or `None`. Called only when a reader asks.
     ///
     /// <div class="warning">Experimental: may change in any release
     /// (docs/stability.md).</div>
-    pub fn set_panel_network(
+    pub fn set_panel_topology(
         &self,
         of: impl Fn(&AppHandle, &PanelId, Option<&PanelId>) -> Option<String> + 'static,
     ) {
-        *self.local::<Networks>().0.borrow_mut() = Some(Rc::new(of));
+        *self.local::<Topologies>().0.borrow_mut() = Some(Rc::new(of));
     }
 }

@@ -203,7 +203,7 @@ pub use areas::{AREA_POINTS, AREA_REGISTRY, UiAreas};
 pub(crate) mod budget;
 mod command_label;
 pub mod drawing;
-pub use drawing::{DrawingPanel, NetworkOf, drawing_panel};
+pub use drawing::{DrawingPanel, TopologyOf, drawing_panel};
 mod commands;
 pub(crate) mod journal;
 pub use command_label::{COMMAND_LABEL_POINTS, CommandLabel, CommandText};

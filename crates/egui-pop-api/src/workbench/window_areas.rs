@@ -38,7 +38,7 @@
 //! closed panel opened again goes, in this order:
 //!
 //! 1. where the application sends it: `pop.panel.home` answers a window
-//!    (its network's home window, say), where it goes back to its last
+//!    (its topology's home window, say), where it goes back to its last
 //!    place when that was there, else docks in its own area;
 //! 2. back to its last place, when that window is shown;
 //! 3. in the window it was asked from, in its own area (its declared
