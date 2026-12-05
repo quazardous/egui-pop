@@ -1,0 +1,13 @@
+$description: "The `dock-area` component of the default kit (docs/kit.md), layered into pop-dark."
+dock-area:
+  $description: "Every dock area of a window, the main window's and the others' alike: the start and end sides, the bottom and the centre. Its padding is the one set of margins between an area's edges and its panels, so the tab strips of neighbouring areas start at the same height and the gaps between areas are the same on every side. A frameless area has none."
+  shape:
+    $type: "string"
+    $value: "plain"
+  # egui's own side-panel margins, which the side areas always had.
+  padding-x:
+    $type: "dimension"
+    $value: {value: 8, unit: "px"}
+  padding-y:
+    $type: "dimension"
+    $value: {value: 2, unit: "px"}

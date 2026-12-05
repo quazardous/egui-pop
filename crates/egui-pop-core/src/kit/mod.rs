@@ -775,6 +775,11 @@ components! {
     /// A side area of the workbench: egui draws it and its separator line
     /// (none when `border-width` is 0).
     side_area: "side-area" => "plain",
+    /// Every dock area of a window, side, bottom and centre alike, in the
+    /// main window and the others: `padding-x` and `padding-y` between
+    /// its edges and its panels, the one set of margins that keeps
+    /// neighbouring areas' tab strips level ([`Kit::dock_area_margin`]).
+    dock_area: "dock-area" => "plain",
     /// A shape of a skeleton standing in for loading content.
     skeleton: "skeleton" => "box",
     /// The band crossing a skeleton's shapes, painted where they meet.

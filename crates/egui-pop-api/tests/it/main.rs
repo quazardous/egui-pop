@@ -42,6 +42,7 @@ mod dialog_copy;
 mod dialog_windows;
 mod dialogs;
 mod dispatch_guard;
+mod dock_metrics;
 mod dock_space;
 mod drag_back;
 mod drag_nested;
