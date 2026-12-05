@@ -179,7 +179,3 @@ disallowed_methods = "allow"
 # An exception says why: `#[allow]` and `#[expect]` carry `reason = "..."`.
 allow_attributes_without_reason = "warn"
 
-# bus-kernel 0.4.1 (the trace tap) from its pull request until it is on
-# crates.io; then this patch and `deny.toml`'s `allow-git` entry go.
-[patch.crates-io]
-bus-kernel = { git = "https://github.com/quazardous/bus-kernel", rev = "56b87fc39e96e819a1c1cc8e031728a08f1b530a" }

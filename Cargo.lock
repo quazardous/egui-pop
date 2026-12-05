@@ -706,7 +706,8 @@ dependencies = [
 [[package]]
 name = "bus-kernel"
 version = "0.4.1"
-source = "git+https://github.com/quazardous/bus-kernel?rev=56b87fc39e96e819a1c1cc8e031728a08f1b530a#56b87fc39e96e819a1c1cc8e031728a08f1b530a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1e7ebd0b702b8d368f9030459f7b008edba8df966d0abe228f68a7dc905f25a"
 dependencies = [
  "bus-contract",
  "bus-contract-crossing",
@@ -1162,7 +1163,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.8",
+ "syn 2.0.119",
 ]
 
 [[package]]

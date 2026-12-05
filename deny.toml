@@ -134,7 +134,4 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# bus-kernel 0.4.1 from its pull request until it is on crates.io
-# (the workspace `[patch.crates-io]`).
-allow-git = ["https://github.com/quazardous/bus-kernel"]
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
