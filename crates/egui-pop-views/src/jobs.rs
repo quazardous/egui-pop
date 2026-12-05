@@ -31,7 +31,6 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use chrono::{Offset as _, TimeZone as _};
 use egui::{Id, Ui};
 use egui_pop_api::AppHandle;
 use egui_pop_api::jobs::{JOBS, JobsService};
@@ -173,10 +172,9 @@ fn flatten(lines: Vec<Line>, open: &BTreeSet<String>, out: &mut Vec<Line>) {
 
 /// The machine's offset from UTC at `at`, in seconds.
 fn local_offset(at: f64) -> i64 {
-    chrono::Local
-        .timestamp_opt(at.floor() as i64, 0)
-        .single()
-        .map_or(0, |t| i64::from(t.offset().fix().local_minus_utc()))
+    jiff::Timestamp::from_second(at.floor() as i64).map_or(0, |t| {
+        i64::from(jiff::tz::TimeZone::system().to_offset(t).seconds())
+    })
 }
 
 struct Rows<'a> {
