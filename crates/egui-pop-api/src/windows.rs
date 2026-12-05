@@ -132,6 +132,9 @@ pub struct WindowSpec {
     /// Draws the main window's bars in this window too
     /// ([`WindowSpec::shell_bars`]).
     pub shell_bars: bool,
+    /// Its middle is its centre area, as the main window's is
+    /// ([`WindowSpec::centre_dock`]).
+    pub centre_dock: bool,
 }
 
 impl WindowSpec {
@@ -142,6 +145,7 @@ impl WindowSpec {
             size: None,
             min_size: None,
             shell_bars: false,
+            centre_dock: false,
         }
     }
 
@@ -159,6 +163,22 @@ impl WindowSpec {
     /// [`AppBuilder::menu_bar`]: crate::app::AppBuilder::menu_bar
     pub fn shell_bars(mut self, on: bool) -> Self {
         self.shell_bars = on;
+        self
+    }
+
+    /// The window's middle is its centre area's dock, as the main
+    /// window's is: the panels docked in its centre take the whole middle,
+    /// between its sides and above its bottom, and the window draws no
+    /// content of its own (the `content` given at opening is not called).
+    /// The centre is drawn even with no panel in it, saying so, a target
+    /// for a tab dropped there. A window of panels around panels, a home
+    /// window for a set of them.
+    ///
+    /// Without it (the default), the window's content keeps the start of
+    /// the middle and its centre's panels go beside it, once one is placed
+    /// there.
+    pub fn centre_dock(mut self, on: bool) -> Self {
+        self.centre_dock = on;
         self
     }
 
@@ -305,6 +325,8 @@ pub(crate) struct Entry {
     min_size: Option<Vec2>,
     /// [`WindowSpec::shell_bars`].
     shell_bars: bool,
+    /// [`WindowSpec::centre_dock`].
+    centre_dock: bool,
     pub(crate) geometry: Option<Geometry>,
     pub(crate) focused: Option<bool>,
     /// The panel focused last in this window, its own `focusedPanel`:
@@ -333,6 +355,8 @@ pub(crate) struct Root {
     min_size: Option<Vec2>,
     /// Whether the content moved in shows the main window's bars.
     shell_bars: bool,
+    /// Whether the window moved in has its centre dock for its middle.
+    centre_dock: bool,
 }
 
 /// The application's windows.
@@ -368,6 +392,7 @@ impl Default for Windows {
                 home_title: None,
                 min_size: None,
                 shell_bars: false,
+                centre_dock: false,
             },
             entries: Vec::new(),
             saved: None,
@@ -545,6 +570,7 @@ impl AppHandle {
                     first,
                     min_size: spec.min_size,
                     shell_bars: spec.shell_bars,
+                    centre_dock: spec.centre_dock,
                     geometry: saved,
                     focused: None,
                     focused_panel: None,
@@ -932,6 +958,7 @@ impl AppHandle {
             }
             w.root.min_size = e.min_size;
             w.root.shell_bars = e.shell_bars;
+            w.root.centre_dock = e.centre_dock;
             w.root.sent_title = None;
             w.root.content = e.content;
             (left, e.id, kept, geometry)
@@ -1055,6 +1082,7 @@ impl AppHandle {
             w.root.sent_title = None;
             let min_size = w.root.min_size.take();
             let shell_bars = std::mem::take(&mut w.root.shell_bars);
+            let centre_dock = std::mem::take(&mut w.root.centre_dock);
             // The content's geometry was saved under its id when it moved
             // in: its window opens again with it. The main window's own was
             // saved under its id then: it takes it back.
@@ -1078,6 +1106,7 @@ impl AppHandle {
                 first,
                 min_size,
                 shell_bars,
+                centre_dock,
                 geometry: saved,
                 focused: None,
                 focused_panel: None,
@@ -1106,6 +1135,17 @@ impl AppHandle {
         }
         self.egui().request_repaint_of(ViewportId::ROOT);
         true
+    }
+
+    /// Whether window `id`'s middle is its centre area's dock
+    /// ([`WindowSpec::centre_dock`]), in its own window or moved into the
+    /// main one.
+    pub(crate) fn window_centre_dock(&self, id: &WindowId) -> bool {
+        let w = self.windows_ref();
+        if w.root.id == *id {
+            return w.root.centre_dock;
+        }
+        w.entry(id).is_some_and(|e| e.centre_dock)
     }
 
     /// Whether the main window shows a window's content moved into it

@@ -9,7 +9,10 @@
 //! A window with no panel in its areas draws its content alone, as
 //! before. Once a panel is placed in one of its areas, the window draws
 //! its start and end sides and its bottom around its content, and the
-//! panels of its centre beside it. Each area is a dock of the
+//! panels of its centre beside it.
+//! A window opened with `WindowSpec::centre_dock` has no content:
+//! its centre is the whole middle, drawn even empty (a target for a tab
+//! dropped there), as the main window's. Each area is a dock of the
 //! workbench's one `egui_stack` space, which the main window's areas and
 //! every window's share (`in-window:<window>:<area>`): its tabs reorder,
 //! split and move between the window's areas by drag and drop, and a tab
@@ -122,15 +125,17 @@ pub(crate) fn add_docks(space: &mut DockSpace<PanelId>, windows: &[WindowAreas])
             if space.has_dock(&name) {
                 continue;
             }
-            let mut state = w
-                .areas
-                .iter()
-                .find(|(a, _)| *a == area)
-                .map_or_else(empty_dock, |(_, node)| to_dock(node));
-            let tree = std::mem::take(state.main_surface_mut());
-            space.add_dock_tree(&name, area_rules(), tree);
+            let node = w.areas.iter().find(|(a, _)| *a == area).map(|(_, n)| n);
+            add_dock(space, &name, node);
         }
     }
+}
+
+/// Adds a window area's dock to the space, holding `node`, empty without.
+fn add_dock(space: &mut DockSpace<PanelId>, name: &str, node: Option<&Node>) {
+    let mut state = node.map_or_else(empty_dock, to_dock);
+    let tree = std::mem::take(state.main_surface_mut());
+    space.add_dock_tree(name, area_rules(), tree);
 }
 
 /// Each application window's areas, read back from the space, by window
@@ -156,8 +161,11 @@ pub(crate) fn read_docks(space: &DockSpace<PanelId>) -> BTreeMap<String, Vec<(Ar
 }
 
 /// Draws an application window's content inside its areas, when it has
-/// panels in them; its content alone otherwise.
+/// panels in them; its content alone otherwise. A window whose middle is
+/// its centre dock (`WindowSpec::centre_dock`) draws its areas always,
+/// its centre in the whole middle, and never its content.
 pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: impl FnOnce(&mut Ui)) {
+    let centre_dock = app.window_centre_dock(window);
     // Zen mode on one of its panels: that panel alone, its areas and
     // content not drawn (and not changed).
     let alone = app.workbench_mut().zen_in_app_window(window.as_str());
@@ -174,10 +182,11 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
             .window_areas(window.as_str())
             .map(|w| w.areas.clone())
     };
-    let Some(areas) = areas.filter(|a| !a.is_empty()) else {
+    let areas = areas.unwrap_or_default();
+    if areas.is_empty() && !centre_dock {
         content(ui);
         return;
-    };
+    }
     let folded = app
         .workbench_mut()
         .layout
@@ -208,6 +217,12 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
             return;
         };
         let name = dock_name(window.as_str(), area);
+        if centre_dock && area == Area::Center && !space.has_dock(&name) {
+            // Its centre, empty, kept a target for a tab dropped there
+            // (the space projected again has no dock for a window
+            // without panels).
+            add_dock(&mut space, &name, None);
+        }
         if space.has_dock(&name) {
             egui_pop_core::focus::region(ui, &region, |ui| {
                 DockArea::dock(&mut space, &name)
@@ -260,24 +275,41 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
             .default_size((size.y * 0.3).max(120.0))
             .show(ui, |ui| dock(ui, Area::Bottom));
     }
-    if has(Area::Center) {
-        // The window's content keeps the start of the middle, its centre's
-        // panels beside it.
-        egui::Panel::right(salt(Area::Center))
-            .resizable(true)
-            .default_size(ui.available_width() * 0.5)
-            .show(ui, |ui| dock(ui, Area::Center));
-    }
-    let centre = egui::CentralPanel::default()
-        .show(ui, |ui| {
-            let region = egui_pop_core::focus::Region::new(
-                "region.window.content",
-                super::rank_of(Area::Center),
-            );
-            egui_pop_core::focus::region(ui, &region, content);
-        })
-        .response
-        .rect;
+    let centre = if centre_dock {
+        // The centre dock is the whole middle, as in the main window; the
+        // window has no content of its own.
+        drop(content);
+        let empty = !has(Area::Center);
+        egui::CentralPanel::default()
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                dock(ui, Area::Center);
+                if empty {
+                    empty_centre(ui, rect);
+                }
+            })
+            .response
+            .rect
+    } else {
+        if has(Area::Center) {
+            // The window's content keeps the start of the middle, its
+            // centre's panels beside it.
+            egui::Panel::right(salt(Area::Center))
+                .resizable(true)
+                .default_size(ui.available_width() * 0.5)
+                .show(ui, |ui| dock(ui, Area::Center));
+        }
+        egui::CentralPanel::default()
+            .show(ui, |ui| {
+                let region = egui_pop_core::focus::Region::new(
+                    "region.window.content",
+                    super::rank_of(Area::Center),
+                );
+                egui_pop_core::focus::region(ui, &region, content);
+            })
+            .response
+            .rect
+    };
     // A folded side's panel shown as a flyout, over the content next to
     // its strip.
     let flyout = app.workbench_mut().flyout.clone();
@@ -298,13 +330,24 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
     let mut wb = app.workbench_mut();
     wb.read_back();
     let now = wb.layout.window_areas(window.as_str()).map(|w| &w.areas);
-    let changed = now != Some(&areas);
+    let changed = now.map_or(!areas.is_empty(), |now| *now != areas);
     drop(wb);
     if changed {
         app.note_layout("workbench.window_areas");
     }
     // A tab dropped in, out of or between the windows' areas: its step.
     super::settle_area_moves(app);
+}
+
+/// An empty centre dock says so, to the eye and to a screen reader, as the
+/// main window's empty centre does, over its dock (which keeps the whole
+/// middle, a target for a tab dropped there).
+fn empty_centre(ui: &mut Ui, rect: Rect) {
+    let text = egui_pop_core::strings::tr(ui.ctx(), &crate::strings::WORKBENCH_DROP_HERE);
+    let mut over = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    over.centered_and_justified(|ui| {
+        ui.add(egui::Label::new(egui::RichText::new(text).weak()).selectable(false));
+    });
 }
 
 /// A strip's breadth: the kit's grip, widened to an icon's cell.

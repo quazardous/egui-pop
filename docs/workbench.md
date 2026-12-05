@@ -530,6 +530,14 @@ draws its content alone. Each area is a dock of the window's own space:
 its tabs reorder, split and move between the window's areas by drag and
 drop, and each tab's menu is the panel menu.
 
+A window opened with `WindowSpec::centre_dock(true)` has no content of
+its own: its middle is its centre area, as the main window's is. The
+panels docked in its centre take the whole middle, between its sides and
+above its bottom; empty, the centre says "Drop a panel here" and takes a
+tab dropped there, from that window or another one. A home window for a
+set of panels is opened this way. Without it, the window's content keeps
+the start of the middle and its centre's panels go beside it.
+
 `pop.panel.open` carries `origin`, the window it is asked from; menus,
 commands and keys fill it in with the window they run in. A closed panel
 opens by **rule A**:

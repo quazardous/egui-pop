@@ -3,12 +3,15 @@
 //! its bottom, around its content), then its start side folded to a
 //! strip and the outline opened from it as a flyout. The window is a
 //! real viewport of the test kit's `MultiWindow`, rendered on its own.
+//! Its home window: a window whose middle is its centre dock.
 
 use egui::ViewportId;
 use egui_kittest::SnapshotOptions;
 use egui_pop::model::panels::Area;
 use egui_pop_gallery::Options;
-use egui_pop_gallery::pages::workbench::{OUTLINE, SECOND_WINDOW, open_second_window};
+use egui_pop_gallery::pages::workbench::{
+    HOME_WINDOW, OUTLINE, PROPERTIES, SECOND_WINDOW, open_home_window, open_second_window,
+};
 use egui_pop_test::snapshot_skip_reason;
 use egui_pop_test::windows::MultiWindow;
 
@@ -81,4 +84,30 @@ fn the_second_windows_side_folds_and_its_panel_flies_out() {
     m.window_pass(v);
     m.window_pass(v);
     shot(&m, v, "window-workbench-flyout-pop-dark");
+}
+
+#[test]
+fn the_home_window_is_its_centre_dock() {
+    let mut m = MultiWindow::new(|ctx| {
+        egui_pop_gallery::builder(&Options::default())
+            .build(ctx)
+            .unwrap()
+    });
+    m.root_pass();
+    open_home_window(m.app());
+    m.root_pass();
+    let v = m
+        .app()
+        .window_viewport(&HOME_WINDOW.into())
+        .expect("the home window");
+    m.set_inner_size(v, [720.0, 480.0]);
+    for _ in 0..3 {
+        m.window_pass(v);
+    }
+    assert_eq!(
+        m.app().layout().window_place(&PROPERTIES),
+        Some((HOME_WINDOW, Area::Center))
+    );
+    let (tab, _) = m.node(v, "Properties").expect("the properties' tab");
+    assert!(tab.left() < 40.0, "the centre is the whole middle: {tab:?}");
 }
