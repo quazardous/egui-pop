@@ -29,6 +29,9 @@ pub const JOBS_PAGE: PluginId = PluginId::from_static("gallery.jobs");
 /// The context key the `jobs.estimate` hook reads.
 const REFINE: &str = "galleryJobsRefine";
 
+/// The list's width when drawn as a side navigator.
+const NARROW: f32 = 220.0;
+
 /// Seconds between two steps when the demo runs by itself.
 const AUTO_STEP: f64 = 0.4;
 
@@ -58,6 +61,8 @@ struct SimJob {
 struct SimState {
     jobs: Vec<SimJob>,
     auto: bool,
+    /// The list drawn as narrow as a side navigator.
+    narrow: bool,
     last: f64,
 }
 
@@ -451,6 +456,10 @@ fn show(ui: &mut Ui, app: &AppHandle, sim: &Sim) {
         if ui.button("Open the Jobs panel").clicked() {
             app.focus_panel(&PANEL_JOBS);
         }
+        let mut narrow = sim.0.borrow().narrow;
+        if widgets::checkbox(ui, &mut narrow, "Narrow, as a side navigator").changed() {
+            sim.0.borrow_mut().narrow = narrow;
+        }
     });
     ui.horizontal_wrapped(|ui| {
         if ui.button("Add a row source").clicked() {
@@ -465,6 +474,13 @@ fn show(ui: &mut Ui, app: &AppHandle, sim: &Sim) {
             app.request_job_source_drop(JobSourceAsk::new(DEMO_SOURCE, JOBS_PAGE.as_str()));
         }
     });
-    ui.weak("The same list as the status bar's popover and the Jobs panel. The chevron before a job opens its log console, remembered per job. A row source is what an application adds on the bus (pop.jobs.rows): its rows show under its title, and a filter bar picks the sources and states shown.");
-    egui_pop::api::jobs_centre::show(ui, app);
+    ui.weak("The same list as the status bar's popover and the Jobs panel. The chevron before a job opens its log console, remembered per job. A row source is what an application adds on the bus (pop.jobs.rows): its rows show under its title, and a filter bar picks the sources and states shown. Narrow, a row's title and state are cut with an ellipsis, and its actions fold into one … menu.");
+    if sim.0.borrow().narrow {
+        ui.scope(|ui| {
+            ui.set_max_width(NARROW);
+            egui_pop::api::jobs_centre::show(ui, app);
+        });
+    } else {
+        egui_pop::api::jobs_centre::show(ui, app);
+    }
 }
