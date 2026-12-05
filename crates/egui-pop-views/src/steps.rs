@@ -140,6 +140,11 @@ impl Plugin for ViewsPlugin {
         for spec in specs() {
             ctx.step(spec)?;
         }
+        // The jobs panel's list: the table.
+        ctx.service(
+            &egui_pop_api::jobs_centre::JOBS_LIST_VIEW,
+            egui_pop_api::jobs_centre::JobsListView::new(crate::jobs::show),
+        )?;
         let surface = || BindOptions::surface(crate::tree::filter::SURFACE);
         ctx.command(
             CommandSpec::new(CMD_TREE_FILTER, "Filter the tree", "Views")

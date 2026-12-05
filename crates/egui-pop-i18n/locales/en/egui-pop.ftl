@@ -2029,6 +2029,24 @@ egui-pop-jobs-active-percent = Jobs: { $count } ({ $percent }%)
 
 egui-pop-jobs-clear = Clear finished
 
+egui-pop-jobs-column-actions = Actions
+
+egui-pop-jobs-column-duration = Duration
+
+egui-pop-jobs-column-job = Job
+
+egui-pop-jobs-column-progress = Progress
+
+egui-pop-jobs-column-state = State
+
+egui-pop-jobs-column-when = When
+
+egui-pop-jobs-duration-hours = { $h } h { $m } min
+
+egui-pop-jobs-duration-minutes = { $m } min { $s } s
+
+egui-pop-jobs-duration-seconds = { $s } s
+
 egui-pop-jobs-failed = Failed: { $count }
 
 egui-pop-jobs-filter = Filter the jobs
@@ -2043,6 +2061,12 @@ egui-pop-jobs-none = No jobs.
 
 egui-pop-jobs-open-panel = Open the panel
 
+egui-pop-jobs-runs = ×{ $count }
+
+egui-pop-jobs-runs-hide = Hide the runs of { $job }
+
+egui-pop-jobs-runs-show = Show the { $count } runs of { $job }
+
 egui-pop-jobs-state-active = Active
 
 egui-pop-jobs-state-all = All
@@ -2052,6 +2076,10 @@ egui-pop-jobs-state-done = Done
 egui-pop-jobs-state-failed = Failed
 
 egui-pop-jobs-title = Jobs
+
+egui-pop-jobs-when-minutes = { $n } min ago
+
+egui-pop-jobs-when-now = just now
 
 egui-pop-late-loading = Loading { $name }
 

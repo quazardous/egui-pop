@@ -11,6 +11,9 @@
 //! - [`text_log`]: a text log on the data table: time, entity, level and
 //!   body columns, filters by level and text, the tail followed, the rows
 //!   at a time cursor highlighted and a click moving the cursor;
+//! - [`jobs`] (with `api`): the jobs panel as a data table, a row
+//!   selecting its job, repeated runs folded, columns folding as the
+//!   panel narrows ([`ViewsPlugin`] makes it the panel's list);
 //! - [`item`]: the dense row they draw with, also a widget of its own
 //!   ([`item::ListItem`]: an icon, a label, weak trailing text, action
 //!   buttons shown on hover, indent guides, an arrow, a drag handle);
@@ -91,6 +94,8 @@
 
 mod app_link;
 pub mod item;
+#[cfg(feature = "api")]
+pub mod jobs;
 pub mod library;
 pub mod list;
 pub mod mounts;
