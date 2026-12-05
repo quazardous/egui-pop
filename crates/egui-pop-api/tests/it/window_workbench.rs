@@ -945,3 +945,108 @@ fn a_windows_side_area_is_never_narrower_than_its_panels_least_size() {
     let width = side(&mut m);
     assert!(width >= 420.0, "the end side is {width} wide, under 420");
 }
+
+/// A place with an arrangement of its own, for the stack of places.
+const ALBUM: egui_pop_model::ids::FrameId =
+    egui_pop_model::ids::FrameId::from_static("places.album");
+/// Declared in the main window's start side.
+const TREE: PanelId = PanelId::from_static("places.tree");
+/// Declared in the main window's bottom area.
+const LOG: PanelId = PanelId::from_static("places.log");
+
+struct Places;
+
+impl Plugin for Places {
+    fn id(&self) -> PluginId {
+        PluginId::from_static("places")
+    }
+
+    fn requires(&self) -> Vec<PluginId> {
+        vec![egui_pop_api::contexts::PLUGIN]
+    }
+
+    fn connect(&mut self, ctx: &mut Ctx<'_>) -> Result<(), PluginError> {
+        ctx.panel(PanelSpec::new(TREE, "Tree", Area::StartSide), |ui, _| {
+            ui.label("tree body");
+        })?
+        .panel(PanelSpec::new(LOG, "Log", Area::Bottom), |ui, _| {
+            ui.label("log body");
+        })?;
+        // The album's arrangement knows the main window only: the tree on
+        // the end side, the log nowhere.
+        let mut album = Layout::default();
+        album.place(&TREE, Area::EndSide);
+        ctx.arrangement("Album view", album);
+        ctx.frame(
+            egui_pop_api::contexts::FrameSpec::place(ALBUM, "Album").arrangement("Album view"),
+        )?;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_place_switch_leaves_the_other_windows_panels_alone() {
+    // The owner's report: switching the main window's place emptied the
+    // panels docked in another window (its layout was put in whole).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut m = MultiWindow::new(|ctx| {
+        App::builder()
+            .plugin(egui_pop_api::contexts::ContextsPlugin::default())
+            .plugin(Places)
+            .plugin(Demo)
+            .build(ctx)
+            .unwrap()
+    });
+    let vb = open_window(&mut m, "b");
+    m.app()
+        .change_workbench(Change::MoveInWindow(LOG, "b".into(), Area::Bottom))
+        .unwrap();
+    let passes = |m: &mut MultiWindow| {
+        for _ in 0..3 {
+            m.root_pass();
+            m.window_pass(vb);
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out");
+    };
+    passes(&mut m);
+    assert_eq!(place(&m, &LOG), at("b", Area::Bottom));
+    assert_eq!(place(&m, &TREE), at("main", Area::StartSide));
+    // The main window enters the album: its arrangement there, window B
+    // as it was.
+    let app = m.app().clone();
+    assert!(egui_pop_api::contexts::enter(&app, ALBUM, serde_json::Value::Null).ok());
+    passes(&mut m);
+    assert_eq!(place(&m, &TREE), at("main", Area::EndSide));
+    assert_eq!(
+        place(&m, &LOG),
+        at("b", Area::Bottom),
+        "{:?}",
+        m.app().layout()
+    );
+    assert!(m.names(vb).iter().any(|n| n == "log body"));
+    // Window B changes while the album is shown: a panel opened there.
+    m.app().open_panel(ask(&NOTICES).origin("b")).unwrap();
+    passes(&mut m);
+    assert_eq!(place(&m, &NOTICES), at("b", Area::Bottom));
+    // Back to the root: the main window's layout as the root left it,
+    // window B as it is now (the root kept the main window's part only).
+    assert!(egui_pop_api::contexts::back(&app).ok());
+    passes(&mut m);
+    assert_eq!(place(&m, &TREE), at("main", Area::StartSide));
+    assert_eq!(
+        place(&m, &LOG),
+        at("b", Area::Bottom),
+        "{:?}",
+        m.app().layout()
+    );
+    assert_eq!(
+        place(&m, &NOTICES),
+        at("b", Area::Bottom),
+        "{:?}",
+        m.app().layout()
+    );
+    // Both drawn there as tabs of its bottom area, the notices shown.
+    let names = m.names(vb);
+    assert!(names.iter().any(|n| n == "Log"), "{names:?}");
+    assert!(names.iter().any(|n| n == "notices body"), "{names:?}");
+}
