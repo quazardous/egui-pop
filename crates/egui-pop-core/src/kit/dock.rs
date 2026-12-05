@@ -242,6 +242,20 @@ fn cx(painter: &Painter) -> KitCx<'_> {
 }
 
 impl Kit {
+    /// The margin between a dock area's edges and its panels, the same for
+    /// every area kind (start, end, bottom, centre) in every window
+    /// (`dock-area.padding-x`, `dock-area.padding-y`); none for a
+    /// frameless area. One set, so neighbouring areas' tab strips start
+    /// at the same height and the gaps between areas match.
+    pub fn dock_area_margin(&self, frameless: bool) -> egui::Margin {
+        if frameless {
+            return egui::Margin::ZERO;
+        }
+        let pad = |p: f32| p.round().clamp(0.0, 127.0) as i8;
+        let d = &self.dock_area.data;
+        egui::Margin::symmetric(pad(d.padding_x), pad(d.padding_y))
+    }
+
     /// The breadth an area keeps for the line on its side facing the
     /// centre, as an egui side panel reserved it in its frame's outer
     /// margin: the resting line's width when the kit's `side-area` has a

@@ -21,6 +21,7 @@ mod compare_pane;
 mod dialog;
 mod dialog_grip;
 mod dialog_header;
+mod dock_area;
 mod dock_body;
 mod dock_preview;
 mod dock_separator;
@@ -132,6 +133,7 @@ pub(super) const GROUPS: &[&[Required]] = &[
     dialog::CONTRACT,
     dialog_grip::CONTRACT,
     dialog_header::CONTRACT,
+    dock_area::CONTRACT,
     dock_body::CONTRACT,
     dock_preview::CONTRACT,
     dock_separator::CONTRACT,

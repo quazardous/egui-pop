@@ -439,9 +439,12 @@ compiled at install.
   the separator line (it reserves room for it in the panel's layout).
   The default kit's grip is transparent; its `hover` and `active` fills
   (under the pointer, while the edge is dragged) let a kit show the grip
-  as the only cue. An open side area
-  (`side-area`) has `padding-x` and `padding-y` between its edges and its
-  panels (egui's 8 and 2 by default), and no separator line when its
+  as the only cue. Every dock area, side, bottom and centre alike, in
+  the main window and the others (`dock-area`), has `padding-x` and
+  `padding-y` between its edges and its panels (egui's side-panel 8 and
+  2 by default): one set of margins, so neighbouring areas' tab strips
+  start at the same height and the gaps between areas match. An open
+  side area (`side-area`) has no separator line when its
   `border-width` is 0 (egui draws the line: see Bridges to egui). The
   line under the pointer or with the keyboard (`hover`) and while
   dragged (`active`) takes `side-area.hover.border-width` and

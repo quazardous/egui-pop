@@ -437,6 +437,22 @@ impl MultiWindow {
             .map(|(_, r, d)| (*r, *d))
     }
 
+    /// Where a window's last pass drew every node named `name` (in
+    /// points), in the order its tree lists them: one per area for a
+    /// name each dock repeats (a "Move group" button).
+    pub fn nodes_named(&self, viewport: ViewportId, name: &str) -> Vec<Rect> {
+        self.nodes
+            .get(&viewport)
+            .map(|nodes| {
+                nodes
+                    .iter()
+                    .filter(|(n, _, _)| n == name)
+                    .map(|(_, r, _)| *r)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Gives a window the focus (the others lose it).
     pub fn focus(&mut self, viewport: ViewportId) {
         for (v, info) in &mut self.info {

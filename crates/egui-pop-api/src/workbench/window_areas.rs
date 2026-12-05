@@ -239,6 +239,13 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
     let size = ui.available_size();
     let kit = egui_pop_core::kit::Kit::of(ui.ctx());
     let strip_width = strip_breadth(ui.ctx(), &kit);
+    // Every area's frame has the same margins (`dock-area`), the centre's
+    // as the sides' and the bottom's, so their tab strips start at the
+    // same height and the gaps between them match, as in the main window.
+    let side_frame =
+        egui::Frame::side_top_panel(ui.style()).inner_margin(kit.dock_area_margin(false));
+    let centre_frame =
+        egui::Frame::central_panel(ui.style()).inner_margin(kit.dock_area_margin(false));
     let mut strips = Vec::new();
     for area in [Area::StartSide, Area::EndSide] {
         if !strip(area) {
@@ -266,12 +273,15 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
         } else {
             egui::Panel::right(salt(area))
         };
-        side_panel(app, panel, &areas, area, size.x).show(ui, |ui| dock(ui, area));
+        side_panel(app, panel, &areas, area, size.x)
+            .frame(side_frame)
+            .show(ui, |ui| dock(ui, area));
     }
     if open(Area::Bottom) {
         egui::Panel::bottom(salt(Area::Bottom))
             .resizable(true)
             .default_size((size.y * 0.3).max(120.0))
+            .frame(side_frame)
             .show(ui, |ui| dock(ui, Area::Bottom));
     }
     let centre = if centre_dock {
@@ -280,6 +290,7 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
         drop(content);
         let empty = !has(Area::Center);
         egui::CentralPanel::default()
+            .frame(centre_frame)
             .show(ui, |ui| {
                 let rect = ui.max_rect();
                 dock(ui, Area::Center);
@@ -296,6 +307,7 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
             egui::Panel::right(salt(Area::Center))
                 .resizable(true)
                 .default_size(ui.available_width() * 0.5)
+                .frame(side_frame)
                 .show(ui, |ui| dock(ui, Area::Center));
         }
         egui::CentralPanel::default()

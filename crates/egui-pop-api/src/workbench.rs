@@ -5570,10 +5570,11 @@ impl ZoneViewer for ShellViewer<'_> {
         };
         let app = self.app;
         if area == Area::Center {
-            let mut frame = egui::Frame::central_panel(ui.style());
-            if app.edge_to_edge() || app.frameless(Area::Center) {
-                frame = frame.inner_margin(0.0);
-            }
+            // The centre's margins are the side areas' (`dock-area`), so
+            // their tab strips start at the same height.
+            let frameless = app.edge_to_edge() || app.frameless(Area::Center);
+            let frame = egui::Frame::central_panel(ui.style())
+                .inner_margin(self.kit.dock_area_margin(frameless));
             frame.show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 if !self.areas.contains(&Area::Center) {
@@ -5584,13 +5585,7 @@ impl ZoneViewer for ShellViewer<'_> {
             });
             return;
         }
-        let pad = |p: f32| p.round().clamp(0.0, 127.0) as i8;
-        let side = &self.kit.side_area.data;
-        let margin = if app.frameless(area) {
-            egui::Margin::ZERO
-        } else {
-            egui::Margin::symmetric(pad(side.padding_x), pad(side.padding_y))
-        };
+        let margin = self.kit.dock_area_margin(app.frameless(area));
         // The room the line facing the centre takes, outside the frame, as
         // an egui panel reserved it.
         let room = self.kit.area_line_room(ui.style()).clamp(0.0, 127.0) as i8;
@@ -6137,8 +6132,7 @@ pub(crate) fn flyout_body(
 /// main window, or in its detached window.
 pub(crate) fn show_alone(app: &AppHandle, ui: &mut Ui, panel: &PanelId) {
     let kit = Kit::of(ui.ctx());
-    let side = &kit.side_area;
-    let pad = egui::vec2(side.data.padding_x, side.data.padding_y);
+    let pad = egui::vec2(kit.dock_area.data.padding_x, kit.dock_area.data.padding_y);
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0.0, ui.visuals().panel_fill);
     let body = rect.shrink2(pad);
@@ -6156,8 +6150,7 @@ pub(crate) fn show_alone(app: &AppHandle, ui: &mut Ui, panel: &PanelId) {
 
 /// Draws an open flyout's content (`flyout_body`): its band, its panel.
 fn draw_flyout(app: &AppHandle, ui: &mut Ui, kit: &Kit, panel: &PanelId, title: &str) {
-    let side = &kit.side_area;
-    let pad = egui::vec2(side.data.padding_x, side.data.padding_y);
+    let pad = egui::vec2(kit.dock_area.data.padding_x, kit.dock_area.data.padding_y);
     let t = egui_pop_core::theme::Tokens::of(ui.ctx());
     let body = ui.max_rect().shrink2(pad);
     let mut inner = ui.new_child(
