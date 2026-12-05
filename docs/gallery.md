@@ -642,7 +642,7 @@ changes only these.
 
 ### Application services
 
-Settings, the Settings app (generated pages, a manifest's section, value scopes, the search), shortcuts, pointer gesture profiles, tips, About (the page and its dialog), platform services, translations, the developer tools (with the inspect mode's dialog), and the jobs centre (a job's log console open, in the page and in the status bar's popover; the application's row sources, filtered by source and state).
+Settings, the Settings app (generated pages, a manifest's section, value scopes, the search), shortcuts, pointer gesture profiles, tips, About (the page and its dialog), platform services, translations, the developer tools (with the inspect mode's dialog), and the jobs centre (drawn narrow as a side navigator; a job's log console open, in the page and in the status bar's popover; the application's row sources, filtered by source and state).
 
 <table>
   <tr>
@@ -680,6 +680,9 @@ Settings, the Settings app (generated pages, a manifest's section, value scopes,
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/admin-agents-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/admin-agents-pop-dark.png" width="200" alt="admin-agents-pop-dark"></a><br>admin-agents-pop-dark</td>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/jobs-sources-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/jobs-sources-pop-dark.png" width="200" alt="jobs-sources-pop-dark"></a><br>jobs-sources-pop-dark</td>
     <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/admin-detail-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/admin-detail-pop-dark.png" width="200" alt="admin-detail-pop-dark"></a><br>admin-detail-pop-dark</td>
+  </tr>
+  <tr>
+    <td align="center"><a href="../crates/egui-pop-gallery/tests/snapshots/jobs-narrow-pop-dark.png"><img src="../crates/egui-pop-gallery/tests/snapshots/jobs-narrow-pop-dark.png" width="200" alt="jobs-narrow-pop-dark"></a><br>jobs-narrow-pop-dark</td>
   </tr>
 </table>
 
