@@ -402,6 +402,10 @@ struct ViewMem {
     band: Option<(Vec2, Vec2, Modifiers)>,
     /// How many images a drag out of the view carries, while it lasts.
     carry: Option<usize>,
+    /// Where a press that may become a drag out landed, in content
+    /// coordinates, until the pointer has moved past the drag threshold
+    /// (a drag out) or is let go (a click).
+    armed: Option<Vec2>,
 }
 
 /// A library's state between passes: the selection, the stacks
@@ -569,7 +573,8 @@ pub enum Signal<K> {
         key: K,
     },
     /// A drag started on a cell of a view built with
-    /// [`ThumbGrid::drag_out`]: these images go, the selection when the
+    /// [`ThumbGrid::drag_out`], once the pointer has moved past the drag
+    /// threshold (a click is not a drag): these images go, the selection when the
     /// cell is in it, else that cell's image alone (the selection is
     /// left as it is). The application sets its drag payload.
     DragOut {
@@ -600,7 +605,8 @@ pub struct LibraryOutput<K> {
     /// The view as one focusable widget.
     pub response: Response,
     pub signals: Vec<Signal<K>>,
-    /// How many cells were built this pass (those in view).
+    /// How many cells were built this pass (those in view, pending cells
+    /// of [`ThumbGrid::expected_len`] included).
     pub built: usize,
     /// How many cells a row holds.
     pub columns: usize,
@@ -643,6 +649,7 @@ pub struct ThumbGrid<'a> {
     empty_stars: EmptyStars,
     drag_out: bool,
     resize: GridResize,
+    expected: usize,
 }
 
 impl<'a> ThumbGrid<'a> {
@@ -661,6 +668,7 @@ impl<'a> ThumbGrid<'a> {
             empty_stars: EmptyStars::OnHover,
             drag_out: false,
             resize: GridResize::PerRow,
+            expected: 0,
         }
     }
 
@@ -729,8 +737,9 @@ impl<'a> ThumbGrid<'a> {
 
     /// A drag that starts on a cell carries images out instead of
     /// drawing a rubber band, which then starts from the space between
-    /// cells (off by default): the view signals [`Signal::DragOut`] as
-    /// it starts, for the application to set its payload
+    /// cells (off by default): the view signals [`Signal::DragOut`] once
+    /// the pointer has moved past egui's drag threshold (a press or a
+    /// click alone signals nothing), for the application to set its payload
     /// (`egui::DragAndDrop::set_payload`) and its drop targets to take
     /// it; while it lasts the cursor shows a carry and the pointer how
     /// many images go.
@@ -751,6 +760,25 @@ impl<'a> ThumbGrid<'a> {
         self
     }
 
+    /// How many images the application expects its items to hold once
+    /// they have all arrived (0 by default: no expectation). While
+    /// [`LibraryItems::len`] is below it, the view lays out the missing
+    /// cells as pending cells after the real ones, so its scrolling and
+    /// layout are final at once and nothing moves as rows arrive: each
+    /// real image takes the next pending cell's place.
+    ///
+    /// A pending cell is drawn as a skeleton (the kit's `skeleton`) and
+    /// said as "Loading image N of M"; it is not an item: it cannot be
+    /// selected, focused, opened or dragged, Ctrl+A and the rubber band
+    /// leave it out, the keyboard stops at the last real image, and it
+    /// emits no signal. Items as many as expected, or more, leave no
+    /// pending cell. Stacks collapsed, the real cells are those shown,
+    /// and the pending ones what the items still lack.
+    pub fn expected_len(mut self, total: usize) -> Self {
+        self.expected = total;
+        self
+    }
+
     pub fn show<K: Key>(
         self,
         ui: &mut Ui,
@@ -768,6 +796,9 @@ impl<'a> ThumbGrid<'a> {
         }
         state.refresh(items);
         let n = state.order.len;
+        // The cells still to come: laid out and drawn, never items.
+        let pending = self.expected.saturating_sub(len);
+        let total = n + pending;
         let t = Tokens::of(ui.ctx());
         let lt = LibraryTokens::of(ui.ctx());
         let kit = Kit::of(ui.ctx());
@@ -821,7 +852,7 @@ impl<'a> ThumbGrid<'a> {
         let cell = vec2(size, size + caption_h);
         let line = if grid { cell.y + gap } else { cell.x + gap };
         let cols = mem.cols;
-        let lines = if grid { n.div_ceil(cols) } else { n };
+        let lines = if grid { total.div_ceil(cols) } else { total };
         let line_of = |p: usize| if grid { p / cols } else { p };
         let key_at = |p: usize| items.key(state.index(p));
         // Its arrows (Up and Down in a grid), pages, ends, Space and Enter
@@ -980,7 +1011,9 @@ impl<'a> ThumbGrid<'a> {
         let index = |p: usize| order.map.as_ref().map_or(p, |m| m[p]);
         let mut band = mem.band.take();
         let mut carry = mem.carry.take();
+        let mut armed = mem.armed.take();
         let drag_out = self.drag_out;
+        let expected = self.expected;
         let mut take_focus = false;
         let mut built = 0;
         let mut wanted: Vec<K> = Vec::new();
@@ -1018,15 +1051,32 @@ impl<'a> ThumbGrid<'a> {
             let visible = Rect::from_min_size(origin + viewport.min.to_vec2(), viewport.size());
             let bg = ui.interact(visible, id.with("band"), Sense::DRAG);
             // A drag out starts on a cell: the selection when the cell is
-            // in it, else the cell's image alone.
-            let carried = (drag_out && bg.drag_started())
-                .then(|| bg.interact_pointer_pos())
-                .flatten()
-                .and_then(|p| {
-                    let at = (p - origin).to_pos2();
-                    cells_in(Rect::from_min_max(at, at), grid, cols, n, cell, gap, line)
-                        .first()
-                        .map(|&q| items.key(index(q)))
+            // in it, else the cell's image alone. A drag-only area starts
+            // dragging on the press, so the press on a cell arms it and
+            // the drag out starts once the pointer has moved past the drag
+            // threshold: a click carries nothing.
+            let on_cell = |at: Vec2| {
+                let at = at.to_pos2();
+                cells_in(Rect::from_min_max(at, at), grid, cols, n, cell, gap, line)
+                    .first()
+                    .copied()
+            };
+            if drag_out
+                && bg.drag_started()
+                && let Some(p) = bg.interact_pointer_pos()
+                && on_cell(p - origin).is_some()
+            {
+                armed = Some(p - origin);
+            }
+            if !bg.dragged() {
+                armed = None;
+            }
+            let decided = ui.input(|i| i.pointer.is_decidedly_dragging());
+            let carried = armed
+                .filter(|_| decided)
+                .and_then(|at| {
+                    armed = None;
+                    on_cell(at).map(|q| items.key(index(q)))
                 })
                 .map(|key| {
                     if selection.contains(&key) {
@@ -1049,7 +1099,7 @@ impl<'a> ThumbGrid<'a> {
                     carry = None;
                 }
             }
-            if mode == Mode::Multiple && carry.is_none() {
+            if mode == Mode::Multiple && carry.is_none() && armed.is_none() {
                 if bg.drag_started()
                     && let Some(p) = bg.interact_pointer_pos()
                 {
@@ -1097,10 +1147,16 @@ impl<'a> ThumbGrid<'a> {
             for l in first..last {
                 for col in 0..cols {
                     let p = if grid { l * cols + col } else { l };
-                    if p >= n {
+                    if p >= total {
                         break;
                     }
                     built += 1;
+                    if p >= n {
+                        let rect = rect_of(p);
+                        let number = len + (p - n) + 1;
+                        pending_cell(ui, &cx, &kit, id, rect, size, number, expected);
+                        continue;
+                    }
                     let i = index(p);
                     let key = items.key(i);
                     let rect = rect_of(p);
@@ -1328,6 +1384,7 @@ impl<'a> ThumbGrid<'a> {
         ops.extend(cell_ops);
         mem.band = band;
         mem.carry = carry;
+        mem.armed = armed;
         if let Some(count) = carry {
             rows::carry_count(ui, count);
         }
@@ -1782,6 +1839,44 @@ fn signal_of<K: Key>(
     } else {
         Err(format!("`{step}` is not a library mark"))
     }
+}
+
+/// A pending cell ([`ThumbGrid::expected_len`]): the cell's box at rest
+/// and a skeleton where the image goes, said as "Loading image `number`
+/// of `total`". It senses the pointer only to be in the accessibility
+/// tree: no click, no focus, no drag.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent inputs of one drawing or step; a struct would bundle them for this call only"
+)]
+fn pending_cell(
+    ui: &Ui,
+    cx: &KitCx<'_>,
+    kit: &Kit,
+    id: Id,
+    rect: Rect,
+    size: f32,
+    number: usize,
+    total: usize,
+) {
+    let part = |rect: Rect| Part {
+        rect,
+        room: rect,
+        state: State::REST,
+        label: None,
+    };
+    kit.thumb_cell.paint(cx, &part(rect));
+    let image = Rect::from_min_size(rect.min, vec2(size, size)).shrink(size * 0.08);
+    kit.skeleton.paint(cx, &part(image));
+    let r = ui.interact(rect, id.with(("pending", number)), Sense::hover());
+    let name = tr_with(
+        ui.ctx(),
+        &s::LOADING_IMAGE,
+        &[("number", number.into()), ("total", total.into())],
+    );
+    r.widget_info(move || WidgetInfo::labeled(Role::Image, true, &name));
+    ui.ctx()
+        .accesskit_node_builder(r.id, |node| node.set_busy());
 }
 
 /// The positions of the cells a rectangle (in content coordinates)

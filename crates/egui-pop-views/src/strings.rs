@@ -124,6 +124,12 @@ pub const COLLAPSE_STACK: StrKey = StrKey::new(
     "egui-pop-views-collapse-stack",
     "Collapse the stack of { $count }",
 );
+/// A pending cell of a thumbnail grid: an image counted but not
+/// arrived yet.
+pub const LOADING_IMAGE: StrKey = StrKey::new(
+    "egui-pop-views-loading-image",
+    "Loading image { $number } of { $total }",
+);
 /// A chip's remove button.
 pub const REMOVE: StrKey = StrKey::new("egui-pop-views-remove", "Remove { $item }");
 /// The tag input's name and hint.
@@ -456,6 +462,7 @@ pub const ALL: &[StrKey] = &[
     UNFLAGGED,
     EXPAND_STACK,
     COLLAPSE_STACK,
+    LOADING_IMAGE,
     REMOVE,
     ADD_TAG,
     SEARCH,

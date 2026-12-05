@@ -80,6 +80,16 @@ as a placeholder: the image's average colour when the source knows it
 or a cache), else a skeleton block, never a spinner. The source loads
 asynchronously and asks egui for a repaint when a thumbnail arrives.
 
+When the application knows how many images a query gives before its
+rows arrive, `ThumbGrid::expected_len(total)` lays out that many cells
+at once, so the scroll bar and the layout are final and nothing moves
+as rows come in. The cells the items still lack are pending cells,
+after the real ones: a skeleton, said as "Loading image N of M". They
+are not items: no selection, focus, Enter, drag or signal, Ctrl+A and
+the rubber band leave them out, and the keyboard stops at the last
+real image. Each arriving image takes the next pending cell; items as
+many as expected, or more, leave none.
+
 ```rust
 use egui_pop::views::library::{CullKeymap, LibraryState, Signal, ThumbGrid};
 
