@@ -1160,6 +1160,9 @@ pub const JOB_DISMISS: StrKey = StrKey::new("egui-pop-job-dismiss", "Dismiss");
 /// A job's button as assistive technologies name it.
 pub const JOB_ACTION_NAME: StrKey =
     StrKey::new("egui-pop-job-action-name", "{ $action }: { $job }");
+/// A job's actions folded into one menu, as assistive technologies
+/// name its button (also its tooltip).
+pub const JOB_ACTIONS_NAME: StrKey = StrKey::new("egui-pop-job-actions-name", "Actions: { $job }");
 /// The chevron opening a job's log console.
 pub const JOB_SHOW_LOG: StrKey = StrKey::new("egui-pop-job-show-log", "Show the log of { $job }");
 pub const JOB_HIDE_LOG: StrKey = StrKey::new("egui-pop-job-hide-log", "Hide the log of { $job }");
@@ -2115,6 +2118,7 @@ pub const ALL: &[StrKey] = &[
     JOB_RESUME,
     JOB_DISMISS,
     JOB_ACTION_NAME,
+    JOB_ACTIONS_NAME,
     JOB_SHOW_LOG,
     JOB_HIDE_LOG,
     JOB_REFUSED,

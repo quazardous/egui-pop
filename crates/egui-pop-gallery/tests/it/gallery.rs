@@ -6582,6 +6582,27 @@ fn the_jobs_centre_shows_an_applications_row_source_filtered() {
 }
 
 #[test]
+fn the_jobs_centre_drawn_narrow_folds_each_rows_actions_into_a_menu() {
+    let mut h = harness(options("pop-dark", Density::Comfortable, "jobs"));
+    h.run();
+    h.get_by_label("Start the demo jobs").click();
+    h.run();
+    h.get_by_label("Add a row source").click_accesskit();
+    h.get_by_label("Narrow, as a side navigator")
+        .click_accesskit();
+    h.run();
+    // Each row's actions behind its menu, still reachable by name.
+    assert!(h.query_by_label("Retry: Sync with the NAS").is_none());
+    h.get_by_label("Actions: Sync with the NAS")
+        .click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Retry: Sync with the NAS").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    h.body_shot("jobs-narrow-pop-dark");
+}
+
+#[test]
 fn the_jobs_centre_opens_a_jobs_log_console_in_the_page_and_the_popover() {
     use egui::accesskit::Role;
     use egui_pop::api::jobs::JOBS;
