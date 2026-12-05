@@ -208,7 +208,11 @@ The stack has an owner, and only the owner changes it:
   place rather than per projection key (`contexts::place_value`,
   `set_place_value`: the place's frame id, `root` at the root, whatever
   its payload and the modes) go into the same document; the status
-  bar's choices are kept so.
+  bar's choices are kept so. The layout kept and put in is the main
+  window's part only (its areas, detached and floating panels): a switch
+  leaves the panels docked in other application windows where they are,
+  and coming back to a place does not put those windows back as they
+  were when it was left.
 
 The interface reads and asks; it never writes the stack. Each
 transition is the step `context.request`: a before-hook stops it (the

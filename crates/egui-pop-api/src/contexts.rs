@@ -20,9 +20,10 @@
 //!   until the owner's state has a new revision, so a refusal leaves the
 //!   display as it was.
 //! - **The projection** follows the owner's state: per projection key
-//!   (the place path and the active modes), the workbench's layout (a
-//!   place's arrangement the first time, a mode's panels shown or hidden;
-//!   a change made in a mode belongs to it and goes when it is left), the
+//!   (the place path and the active modes), the main window's workbench
+//!   layout (a place's arrangement the first time, a mode's panels shown
+//!   or hidden; a change made in a mode belongs to it and goes when it is
+//!   left; panels docked in other application windows stay there), the
 //!   focused panel and the values components keep ([`view_value`],
 //!   [`scroll_area`]); the context keys `place`, `placeDepth`,
 //!   `modePushed`, `mode.<group>` and the frames' own keys, read by
@@ -1054,6 +1055,21 @@ fn enclosing_layout(
     found.map(|(_, l)| l)
 }
 
+/// The application window whose workbench the stack's places and modes
+/// arrange: the main one. A place switch puts in that window's part of
+/// a layout ([`Layout::with_window_from`]) and keeps that part only;
+/// the panels docked in other windows are left alone.
+const PROJECTED_WINDOW: &str = egui_pop_model::layout::MAIN_WINDOW;
+
+/// The part of a layout a place keeps: the projected window's, without
+/// the other windows' areas (they are not the place's to restore).
+fn window_part(layout: &Layout) -> Layout {
+    Layout {
+        windows: Vec::new(),
+        ..layout.clone()
+    }
+}
+
 /// Projects a new state: keeps the view of the key left, puts the
 /// layout of the key entered, sets the context keys, gives the focus
 /// back, says where the user is now.
@@ -1076,7 +1092,7 @@ fn project(app: &AppHandle, svc: &ContextService, new: State, registry: FrameReg
             p.views.entry(k.clone()).or_default().focus = focused;
         }
         if let Some(k) = old_layout.as_ref().filter(|k| **k != new_layout) {
-            p.layouts.insert(k.clone(), current.clone());
+            p.layouts.insert(k.clone(), window_part(&current));
             let kept = p.layouts.remove(&new_layout);
             target = Some(match kept {
                 Some(l) => l,
@@ -1087,6 +1103,9 @@ fn project(app: &AppHandle, svc: &ContextService, new: State, registry: FrameReg
             // restore dropped frames and the key shown is another one.
             target = p.layouts.remove(&new_layout);
         }
+        // Only the stack's window changes: panels docked in the other
+        // application windows stay where they are.
+        target = target.map(|l| current.with_window_from(&l, PROJECTED_WINDOW));
         focus = p.views.get(&new_key).and_then(|v| v.focus.clone());
         p.generation += 1;
     }
