@@ -41,34 +41,9 @@ pub enum Verdict<T> {
     Redirect(T),
 }
 
-/// What made the view change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cause {
-    Pan,
-    Wheel,
-    Pinch,
-    Key,
-    DoubleClick,
-    /// A click the pointer profile gives a view action (a middle click
-    /// cycling the zoom).
-    Click,
-    /// The application called the viewport (a command).
-    Command,
-}
-
-impl Cause {
-    pub fn name(self) -> &'static str {
-        match self {
-            Cause::Pan => "pan",
-            Cause::Wheel => "wheel",
-            Cause::Pinch => "pinch",
-            Cause::Key => "key",
-            Cause::DoubleClick => "double-click",
-            Cause::Click => "click",
-            Cause::Command => "command",
-        }
-    }
-}
+/// What made the view change (shared with every image canvas,
+/// `egui_pop_core::pointer::view`).
+pub use egui_pop_core::pointer::view::Cause;
 
 /// A change of view the widget proposes.
 #[derive(Clone, Copy, Debug, PartialEq)]

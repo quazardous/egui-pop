@@ -18,81 +18,18 @@
 //!   the profile says; over a handle it adjusts that handle's quantity;
 //! - a primary drag on a handle moves it, whatever the profile.
 
-use egui::{Context, Key, Modifiers, PointerButton};
-use egui_pop_core::model::keymap::Button;
-use egui_pop_core::model::pointer::{ImageDoubleClick, PointerMap, SCOPE_GRAPH, SCOPE_IMAGE};
-use egui_pop_core::pointer::view::slot;
+use egui::Context;
+use egui_pop_core::model::pointer::SCOPE_GRAPH;
 use egui_pop_core::pointer::{self as pointer_map};
-use egui_pop_core::state::Slot;
 
 /// The views' gestures and their action, shared with every zoomable view
 /// (`egui_pop_core::pointer::view`).
 pub use egui_pop_core::pointer::view::{ViewAction, ViewGestures};
 
-/// The viewport's gestures.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Gestures {
-    /// The button that drags a handle and the comparison's split, and
-    /// clicks a handle.
-    pub pan_button: PointerButton,
-    /// Held: a drag pans anywhere, handles included.
-    pub pan_key: Key,
-    /// During a gesture: back to where it started, no trace.
-    pub cancel: Key,
-    /// The pointer's gestures on the canvas (the profile's
-    /// `canvas.image` scope, a plain primary double click from its
-    /// option when the scope binds none).
-    pub pointer: ViewGestures,
-    /// Keys when the viewport has the focus: the next ladder step up.
-    pub zoom_in: &'static [Key],
-    /// The next ladder step down.
-    pub zoom_out: &'static [Key],
-    /// Fit the image.
-    pub fit: Key,
-    /// 100 %.
-    pub actual: Key,
-    /// 200 %.
-    pub double: Key,
-    /// Held with the arrows: pan ten times further.
-    pub coarse: Modifiers,
-    /// Held: shows the "before" image (a quasimode).
-    pub before: Key,
-}
-
-impl Gestures {
-    /// What a pointer map says, the keys as by default.
-    pub fn from_map(map: &PointerMap) -> Gestures {
-        let mut pointer = ViewGestures::from_map(map, SCOPE_IMAGE);
-        let primary = &mut pointer.double_click[0][slot(Button::Primary)];
-        if *primary == ViewAction::Nothing {
-            *primary = match map.options.image_double_click {
-                ImageDoubleClick::Fit => ViewAction::Fit,
-                ImageDoubleClick::Leave => ViewAction::Leave,
-                ImageDoubleClick::Nothing => ViewAction::Nothing,
-            };
-        }
-        Gestures {
-            pan_button: PointerButton::Primary,
-            pan_key: Key::Space,
-            cancel: Key::Escape,
-            pointer,
-            zoom_in: &[Key::Plus, Key::Equals],
-            zoom_out: &[Key::Minus],
-            fit: Key::Num0,
-            actual: Key::Num1,
-            double: Key::Num2,
-            coarse: Modifiers::SHIFT,
-            before: Key::Backslash,
-        }
-    }
-}
-
-impl Default for Gestures {
-    /// The default pointer profile's.
-    fn default() -> Self {
-        Gestures::from_map(&pointer_map::default_map())
-    }
-}
+/// The viewport's gestures: the image canvas's, shared with each pane of
+/// the library's comparison (`egui_pop_core::pointer::view`, which runs
+/// them).
+pub use egui_pop_core::pointer::view::CanvasGestures as Gestures;
 
 /// What the pointer does in a view's scope with the modifiers held now,
 /// in words (`Wheel: zoom · MiddleDrag: pan`): a canvas's hint, empty
@@ -125,18 +62,14 @@ pub fn graph_gestures(ctx: &Context) -> ViewGestures {
     ViewGestures::from_map(&pointer_map::map(ctx), SCOPE_GRAPH)
 }
 
-const GESTURES: Slot<Gestures> = Slot::new("viewport.gestures");
-
 /// The viewports' gestures in a context: those set, else the pointer
 /// profile's.
 pub fn gestures(ctx: &Context) -> Gestures {
-    GESTURES
-        .get(ctx)
-        .unwrap_or_else(|| Gestures::from_map(&pointer_map::map(ctx)))
+    egui_pop_core::pointer::view::canvas_gestures(ctx)
 }
 
 /// Sets the viewports' gestures in a context, over the pointer
-/// profile's.
+/// profile's (the comparison's panes follow them too).
 pub fn set_gestures(ctx: &Context, gestures: Gestures) {
-    GESTURES.set(ctx, gestures);
+    egui_pop_core::pointer::view::set_canvas_gestures(ctx, gestures);
 }

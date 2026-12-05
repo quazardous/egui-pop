@@ -18,16 +18,15 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use egui::{
-    Color32, Id, Key, PointerButton, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    Vec2, WidgetInfo, pos2,
+    Color32, Id, PointerButton, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, pos2,
 };
 use egui_pop_core::kit::{Kit, KitCx, Part, State};
-use egui_pop_core::pointer::claim::{self, Secondary};
 
 use crate::cursor::{self, Cursor, CursorQuery, Shown, Tool};
 use crate::debug;
 use crate::display::{self, DisplayTarget, DisplayTransform, LinearSrgb, Stage};
-use crate::gestures::{self, Gestures, ViewAction};
+use crate::gestures::{self, Gestures};
 use crate::hooks::{Cause, HandleMove, Hooks, TRACE_KEPT, TraceEntry, Verdict, ViewChange};
 use crate::loupe::{self, Loupe, LoupeFrame};
 use crate::navigation::{self, NavCommand};
@@ -36,35 +35,11 @@ use crate::source::{Readout, Side, Stats, TileSink, TileSource};
 use crate::tiles::{self, Texture, Tiles, Transfers, UploadBudget, UploadReport};
 use crate::tokens::ViewportTokens;
 use crate::view::{self, Mapping, View, Zoom};
-use egui_pop_core::pointer::view::ViewWheel;
+use egui_pop_core::pointer::view::{self as canvas, GestureState, ZoomPan};
 
-/// Where a change stands in its gesture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase {
-    /// A gesture starts (a drag); the value is the one before it.
-    Begin,
-    /// A gesture goes on.
-    Update,
-    /// A gesture ends; the value is the final one.
-    End,
-    /// A gesture is cancelled; the value is the one before it, restored.
-    Cancel,
-    /// A change in one step (a wheel notch, a key, a double click, a
-    /// command).
-    Once,
-}
-
-impl Phase {
-    pub fn name(self) -> &'static str {
-        match self {
-            Phase::Begin => "begin",
-            Phase::Update => "update",
-            Phase::End => "end",
-            Phase::Cancel => "cancel",
-            Phase::Once => "once",
-        }
-    }
-}
+/// Where a change stands in its gesture (shared with every image
+/// canvas, `egui_pop_core::pointer::view`).
+pub use egui_pop_core::pointer::view::Phase;
 
 /// What the viewport tells the application.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,9 +163,9 @@ pub struct ViewportState {
     asked_readout: Option<(Side, [i64; 2])>,
     signalled_readout: Option<(Side, [i64; 2])>,
     last_complete: bool,
-    pan: Option<Pan>,
-    /// The wheel landed on 100 % and is held there until it stops.
-    detent: bool,
+    /// The canvas gestures' memory: a pan going on, the wheel held at
+    /// 100 %.
+    gesture: GestureState,
     last_mapping: Option<Mapping>,
     hooks: Hooks,
     trace: VecDeque<TraceEntry>,
@@ -245,11 +220,6 @@ impl Default for Transform {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Pan {
-    start: View,
-}
-
 impl ViewportState {
     /// An empty state.
     pub fn new() -> ViewportState {
@@ -263,7 +233,7 @@ impl ViewportState {
 
     /// Whether a gesture is in progress.
     pub fn in_gesture(&self) -> bool {
-        self.pan.is_some()
+        self.gesture.pan.is_some()
     }
 
     /// Replaces the display transform (the application's colour
@@ -651,6 +621,51 @@ impl Frame<'_> {
     }
 }
 
+/// The shared canvas gestures drive the viewport through its frame: each
+/// change goes through the `before_view` hook and is signalled.
+impl ZoomPan for Frame<'_> {
+    fn view(&self) -> View {
+        *self.view
+    }
+
+    fn mapping(&self) -> Mapping {
+        self.mapping
+    }
+
+    fn gesture(&mut self) -> &mut GestureState {
+        &mut self.state.gesture
+    }
+
+    fn change(&mut self, to: View, cause: Cause, phase: Phase) -> bool {
+        Frame::change(self, to, cause, phase)
+    }
+
+    fn signal(&mut self, phase: Phase, cause: Cause) {
+        Frame::signal(self, phase, cause);
+    }
+
+    fn leave(&mut self) {
+        self.signals.push(Signal::Leave);
+    }
+
+    /// The `on_double_click` hook, when set, decides (and may run the
+    /// default).
+    fn double_click(
+        &mut self,
+        at: Pos2,
+        default: &mut dyn FnMut() -> Option<View>,
+    ) -> Option<View> {
+        let m = self.mapping;
+        let Some(run) = self.state.hooks.on_double_click.as_mut() else {
+            return default();
+        };
+        let to = run(at, &m, default);
+        self.state
+            .record("on_double_click", "run", format!("gave {to:?}"));
+        to
+    }
+}
+
 impl<'a> Viewport<'a> {
     /// A viewport; `id_salt` tells it apart from others in the same `Ui`
     /// and names it in the debug bridge.
@@ -844,12 +859,12 @@ impl<'a> Viewport<'a> {
         );
         let start_view = *f.view;
         let touching = navigation::touching(ui.ctx());
-        let pan_key = response.hovered()
-            && (navigation::hand(ui.ctx()) || ui.input(|i| i.key_down(g.pan_key)));
+        let pan_key = canvas::pan_key_held(ui, &response, &g)
+            || response.hovered() && navigation::hand(ui.ctx());
         let compare = handle_compare(ui, &response, &g, self.compare, &mut f);
         let captured = handle_overlays(ui, &response, &g, pan_key, self.overlays, compare, &mut f);
         if !captured.drag && !touching {
-            handle_pan(ui, &response, &g, pan_key, &mut f);
+            canvas::pan(ui, &response, &g, pan_key, &mut f);
         }
         // Two fingers on a touch screen: the image follows them (their
         // pinch zooms with the wheel's inputs).
@@ -859,18 +874,20 @@ impl<'a> Viewport<'a> {
             f.change(to, Cause::Pan, Phase::Once);
         }
         if !captured.double_click {
-            handle_double_click(ui, &response, &g, &mut f);
+            canvas::double_click(ui, &response, &g, &mut f);
         }
         if !captured.click && !pan_key {
-            handle_click(ui, &response, &g, &mut f);
+            canvas::click(ui, &response, &g, &mut f);
         }
         if !captured.wheel {
-            handle_wheel(ui, &response, &g, &mut f);
+            canvas::wheel(ui, &response, &g, &mut f);
         }
         for c in nav {
             handle_nav(c, &mut f);
         }
-        handle_keys(ui, &response, &g, &mut f);
+        if response.has_focus() {
+            canvas::keys(ui, &g, true, &mut f);
+        }
         let panned = *f.view != start_view
             && f.signals.iter().any(|s| {
                 matches!(
@@ -1028,10 +1045,10 @@ impl<'a> Viewport<'a> {
         let query = CursorQuery {
             tool: self.tool.clone(),
             modifiers: ui.input(|i| i.modifiers),
-            dragging: response.dragged() || state.pan.is_some() || state.drag.is_some(),
+            dragging: response.dragged() || state.gesture.pan.is_some() || state.drag.is_some(),
             // The pan key held, a pan, or keys held that make a drag pan
             // (where a drag without them would not).
-            panning: state.pan.is_some() || pan_key || {
+            panning: state.gesture.pan.is_some() || pan_key || {
                 let m = ui.input(|i| i.modifiers);
                 response.hovered()
                     && m.any()
@@ -1110,242 +1127,6 @@ fn handle_nav(c: NavCommand, f: &mut Frame<'_>) {
         NavCommand::Hand => return,
     };
     f.change(to, Cause::Command, Phase::Once);
-}
-
-/// The button of a drag that starts this frame and pans with the keys
-/// held, as the profile says (or any button with the pan key held).
-fn pan_starts(ui: &Ui, response: &Response, g: &Gestures, pan_key: bool) -> bool {
-    if pan_key && response.drag_started() {
-        return true;
-    }
-    let modifiers = ui.input(|i| i.modifiers);
-    [
-        PointerButton::Primary,
-        PointerButton::Secondary,
-        PointerButton::Middle,
-        PointerButton::Extra1,
-        PointerButton::Extra2,
-    ]
-    .into_iter()
-    .any(|b| {
-        response.drag_started_by(b)
-            && g.pointer.drag_pans(b, modifiers)
-            && !claimed(ui, b, Secondary::Drag)
-    })
-}
-
-/// A widget over the image (an overlay of the application's) claimed
-/// this gesture of the secondary button where it started: the profile's
-/// binding leaves it to that widget.
-fn claimed(ui: &Ui, b: PointerButton, gesture: Secondary) -> bool {
-    b == PointerButton::Secondary && claim::claimed(ui.ctx(), gesture).is_some()
-}
-
-fn handle_pan(ui: &Ui, response: &Response, g: &Gestures, pan_key: bool, f: &mut Frame<'_>) {
-    if pan_starts(ui, response, g, pan_key) && f.state.pan.is_none() {
-        f.state.pan = Some(Pan { start: *f.view });
-        f.signal(Phase::Begin, Cause::Pan);
-    }
-    let Some(pan) = f.state.pan else { return };
-    if egui_pop_core::focus::cancel_pressed(ui.ctx(), g.cancel) {
-        f.state.pan = None;
-        f.change(pan.start, Cause::Pan, Phase::Cancel);
-        return;
-    }
-    let delta = response.drag_delta();
-    if delta != Vec2::ZERO {
-        let to = f.mapping.panned(delta);
-        f.change(to, Cause::Pan, Phase::Update);
-    }
-    if response.drag_stopped() || !response.dragged() && !response.drag_started() {
-        f.state.pan = None;
-        f.signal(Phase::End, Cause::Pan);
-    }
-}
-
-/// The view a click-like action leads to (`None`: no change).
-fn click_view(action: ViewAction, at: Pos2, f: &Frame<'_>) -> Option<View> {
-    let m = f.mapping;
-    match action {
-        ViewAction::Fit => Some(View::fit()),
-        ViewAction::ZoomToggle => Some(if f.view.is_fit() {
-            m.zoom_around(at, 1.0)
-        } else {
-            View::fit()
-        }),
-        // 100 %, then 200 %, then fit (from fit or any other zoom: 100 %).
-        ViewAction::ZoomCycle => Some(if f.view.is_fit() {
-            m.zoom_around(at, 1.0)
-        } else if (m.zoom - 1.0).abs() < 1e-6 {
-            m.zoom_around(at, 2.0)
-        } else if (m.zoom - 2.0).abs() < 1e-6 {
-            View::fit()
-        } else {
-            m.zoom_around(at, 1.0)
-        }),
-        _ => None,
-    }
-}
-
-/// A click the profile gives a view action (a middle click cycling the
-/// zoom, a primary click toggling fit and 100 %).
-fn handle_click(ui: &Ui, response: &Response, g: &Gestures, f: &mut Frame<'_>) {
-    let modifiers = ui.input(|i| i.modifiers);
-    for b in [
-        PointerButton::Primary,
-        PointerButton::Secondary,
-        PointerButton::Middle,
-        PointerButton::Extra1,
-        PointerButton::Extra2,
-    ] {
-        if !response.clicked_by(b) || claimed(ui, b, Secondary::Click) {
-            continue;
-        }
-        let action = g.pointer.click_action(b, modifiers);
-        let at = response.hover_pos().unwrap_or(f.mapping.rect.center());
-        if action == ViewAction::Leave {
-            f.signals.push(Signal::Leave);
-        } else if let Some(to) = click_view(action, at, f) {
-            f.change(to, Cause::Click, Phase::Once);
-        }
-    }
-}
-
-fn handle_double_click(ui: &Ui, response: &Response, g: &Gestures, f: &mut Frame<'_>) {
-    if !response.double_clicked() {
-        return;
-    }
-    let modifiers = ui.input(|i| i.modifiers);
-    let action = g
-        .pointer
-        .double_click_action(PointerButton::Primary, modifiers);
-    let at = response.hover_pos().unwrap_or(f.mapping.rect.center());
-    let fit = f.view.is_fit();
-    let m = f.mapping;
-    // The default action: leaving the view is a signal, sent only when
-    // the default runs (without a hook, or when the hook calls it).
-    let mut leave = false;
-    let mut default = || match action {
-        ViewAction::Leave => {
-            leave = true;
-            None
-        }
-        ViewAction::Fit => Some(View::fit()),
-        ViewAction::ZoomToggle => Some(if fit {
-            m.zoom_around(at, 1.0)
-        } else {
-            View::fit()
-        }),
-        ViewAction::ZoomCycle => Some(if fit {
-            m.zoom_around(at, 1.0)
-        } else if (m.zoom - 1.0).abs() < 1e-6 {
-            m.zoom_around(at, 2.0)
-        } else {
-            View::fit()
-        }),
-        _ => None,
-    };
-    let to = if let Some(run) = f.state.hooks.on_double_click.as_mut() {
-        let to = run(at, &m, &mut default);
-        f.state
-            .record("on_double_click", "run", format!("gave {to:?}"));
-        to
-    } else {
-        default()
-    };
-    if leave {
-        f.signals.push(Signal::Leave);
-    }
-    if let Some(to) = to {
-        f.change(to, Cause::DoubleClick, Phase::Once);
-    }
-}
-
-/// The wheel, a scroll and a pinch, raw, as the profile says: zoom
-/// around the pointer (holding at 100 % while the wheel goes on, unless
-/// free), or pan.
-fn handle_wheel(ui: &Ui, response: &Response, g: &Gestures, f: &mut Frame<'_>) {
-    if !response.hovered() {
-        f.state.detent = false;
-        return;
-    }
-    let steps = egui_pop_core::pointer::view::view_wheel(ui.ctx(), &g.pointer);
-    let pointer = response.hover_pos().unwrap_or(f.mapping.rect.center());
-    let mut moved = false;
-    for step in steps {
-        moved = true;
-        match step {
-            ViewWheel::Zoom {
-                points,
-                free,
-                pinch,
-            } => {
-                let cause = if pinch { Cause::Pinch } else { Cause::Wheel };
-                if !free && f.state.detent {
-                    // Held on 100 % until the wheel stops.
-                    continue;
-                }
-                let z = if free {
-                    (f.mapping.zoom * egui_pop_core::pointer::view::wheel_factor(points))
-                        .clamp(view::MIN_ZOOM, view::MAX_ZOOM)
-                } else {
-                    view::wheel_zoom(f.mapping.zoom, points)
-                };
-                if !free {
-                    f.state.detent = z == 1.0 && f.mapping.zoom != 1.0;
-                }
-                let to = f.mapping.zoom_around(pointer, z);
-                f.change(to, cause, Phase::Once);
-            }
-            ViewWheel::Pan(delta) => {
-                let to = f.mapping.panned(delta);
-                f.change(to, Cause::Wheel, Phase::Once);
-            }
-        }
-    }
-    if !moved {
-        f.state.detent = false;
-    }
-}
-
-fn handle_keys(ui: &Ui, response: &Response, g: &Gestures, f: &mut Frame<'_>) {
-    if !response.has_focus() || f.state.pan.is_some() {
-        return;
-    }
-    let m = f.mapping;
-    let center = m.rect.center();
-    let pressed = |k: Key| ui.input(|i| i.key_pressed(k));
-    let to = if g.zoom_in.iter().any(|k| pressed(*k)) {
-        Some(m.zoom_around(center, view::zoom_in(m.zoom)))
-    } else if g.zoom_out.iter().any(|k| pressed(*k)) {
-        Some(m.zoom_around(center, view::zoom_out(m.zoom)))
-    } else if pressed(g.fit) {
-        Some(View::fit())
-    } else if pressed(g.actual) {
-        Some(m.zoom_around(center, 1.0))
-    } else if pressed(g.double) {
-        Some(m.zoom_around(center, 2.0))
-    } else {
-        let coarse = !g.coarse.is_none() && ui.input(|i| i.modifiers.matches_logically(g.coarse));
-        let step = m.rect.size() * if coarse { 0.5 } else { 0.1 };
-        let mut d = Vec2::ZERO;
-        if pressed(Key::ArrowLeft) {
-            d.x += step.x;
-        }
-        if pressed(Key::ArrowRight) {
-            d.x -= step.x;
-        }
-        if pressed(Key::ArrowUp) {
-            d.y += step.y;
-        }
-        if pressed(Key::ArrowDown) {
-            d.y -= step.y;
-        }
-        (d != Vec2::ZERO).then(|| m.panned(d))
-    };
-    if let Some(to) = to {
-        f.change(to, Cause::Key, Phase::Once);
-    }
 }
 
 /// The accessible node: an image (readers say what the widget is), its
