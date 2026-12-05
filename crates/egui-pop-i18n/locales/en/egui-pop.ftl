@@ -2955,6 +2955,8 @@ egui-pop-views-list = List
 
 egui-pop-views-loading = Loading…
 
+egui-pop-views-loading-image = Loading image { $number } of { $total }
+
 egui-pop-views-mark-best = Best of the comparison
 
 egui-pop-views-mark-with-key = { $mark } ({ $key })
