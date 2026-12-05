@@ -176,11 +176,47 @@ pub fn detail_text(ctx: &egui::Context, job: &Job, now: f64) -> String {
     parts.join(" · ")
 }
 
-/// A button asking something of the host, named with the job.
-fn ask_button(ui: &mut Ui, app: &AppHandle, job: &Job, request: Request) {
-    let ctx = ui.ctx().clone();
+/// One of a row's actions, gathered before the row is laid out: drawn
+/// as a button when the row has room for them, else as an entry of the
+/// row's "…" menu.
+struct Act<'a> {
+    /// What the button says.
+    label: String,
+    /// Its accessible name, "action: title".
+    name: String,
+    /// Whether it can be used now.
+    enabled: bool,
+    /// What a click does.
+    run: Box<dyn FnOnce() + 'a>,
+}
+
+impl<'a> Act<'a> {
+    /// An action named with its row's title.
+    fn new(
+        ctx: &egui::Context,
+        label: String,
+        title: &str,
+        enabled: bool,
+        run: impl FnOnce() + 'a,
+    ) -> Self {
+        let name = strings::tr_args(
+            ctx,
+            &txt::JOB_ACTION_NAME,
+            &[("action", &label), ("job", title)],
+        );
+        Self {
+            label,
+            name,
+            enabled,
+            run: Box::new(run),
+        }
+    }
+}
+
+/// An action asking something of the host, named with the job.
+fn ask_act<'a>(ctx: &egui::Context, app: &'a AppHandle, job: &'a Job, request: Request) -> Act<'a> {
     let label = strings::tr(
-        &ctx,
+        ctx,
         match request {
             Request::Pause => &txt::JOB_PAUSE,
             Request::Resume => &txt::JOB_RESUME,
@@ -189,16 +225,130 @@ fn ask_button(ui: &mut Ui, app: &AppHandle, job: &Job, request: Request) {
         },
     );
     let asked = job.requested.is_some() || app.running(&jobs::command_of(request));
-    let r = ui.add_enabled(!asked, egui::Button::new(&label).small());
-    let name = strings::tr_args(
-        &ctx,
-        &txt::JOB_ACTION_NAME,
-        &[("action", &label), ("job", &job.title)],
-    );
-    a11y::name(&r, egui::Role::Button, &name);
-    if r.clicked() {
+    Act::new(ctx, label, &job.title, !asked, move || {
         jobs::ask(app, &job.id, request);
+    })
+}
+
+/// A button asking something of the host, named with the job.
+fn ask_button(ui: &mut Ui, app: &AppHandle, job: &Job, request: Request) {
+    let ctx = ui.ctx().clone();
+    act_button(ui, ask_act(&ctx, app, job, request));
+}
+
+/// An action as a small button.
+fn act_button(ui: &mut Ui, act: Act<'_>) {
+    let r = ui.add_enabled(act.enabled, egui::Button::new(&act.label).small());
+    a11y::name(&r, egui::Role::Button, &act.name);
+    if r.clicked() {
+        (act.run)();
     }
+}
+
+/// The room a row leaves its title and state, below which its actions
+/// fold into one "…" menu (VS Code's and the menu bar's overflow).
+const MIN_TEXT: f32 = 96.0;
+
+/// A row's head after its leading symbols: its actions first, at its
+/// end, then its title and state in the room they leave, each cut with
+/// an ellipsis and whole in its tooltip (and its accessible name). The
+/// actions are buttons while the title and state keep [`MIN_TEXT`],
+/// else one "…" menu named "Actions: title" holding them. `tip` is a
+/// tooltip of the title's own.
+fn row_head(
+    ui: &mut Ui,
+    title: &str,
+    tip: Option<&str>,
+    state: &str,
+    color: egui::Color32,
+    acts: Vec<Act<'_>>,
+) {
+    use egui::{Align, Layout, Rect, UiBuilder, pos2, vec2};
+    let ctx = ui.ctx().clone();
+    let gap = ui.spacing().item_spacing.x;
+    let height = ui.spacing().interact_size.y;
+    let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width().max(0.0), height));
+    // The buttons' width, as the text they hold and their padding make it.
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let pad = ui.spacing().button_padding.x * 2.0;
+    let buttons: f32 = acts
+        .iter()
+        .map(|a| {
+            ctx.fonts_mut(|f| {
+                f.layout_no_wrap(a.label.clone(), font.clone(), egui::Color32::PLACEHOLDER)
+                    .size()
+                    .x
+            }) + pad
+        })
+        .sum::<f32>()
+        + gap * acts.len().saturating_sub(1) as f32;
+    let fold = !acts.is_empty() && row.width() - buttons - gap < MIN_TEXT;
+    let mut end = row.right();
+    if !acts.is_empty() {
+        let drawn = ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(row)
+                .layout(Layout::right_to_left(Align::Center)),
+            |ui| {
+                if fold {
+                    more_menu(ui, title, acts);
+                } else {
+                    // Right to left: the first declared ends up rightmost.
+                    for act in acts {
+                        act_button(ui, act);
+                    }
+                }
+            },
+        );
+        end = drawn.response.rect.left() - gap;
+    }
+    let room = Rect::from_min_max(row.min, pos2(end.max(row.left()), row.bottom()));
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(room)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            let state = RichText::new(state).small().color(color);
+            let state_width = egui::WidgetText::from(state.clone())
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Body,
+                )
+                .size()
+                .x;
+            // The state keeps its words while the title keeps half the room.
+            let width = room.width();
+            let for_title = (width - state_width - gap).max(width * 0.5).max(0.0);
+            let shown = ui
+                .allocate_ui(vec2(for_title, height), |ui| {
+                    ui.add(egui::Label::new(RichText::new(title).strong()).truncate())
+                })
+                .inner;
+            if let Some(tip) = tip {
+                shown.on_hover_text(tip);
+            }
+            ui.add(egui::Label::new(state).truncate());
+        },
+    );
+}
+
+/// A row's actions folded into one "…" button, its menu holding them.
+fn more_menu(ui: &mut Ui, title: &str, acts: Vec<Act<'_>>) {
+    let name = strings::tr_args(ui.ctx(), &txt::JOB_ACTIONS_NAME, &[("job", title)]);
+    let r = ui.add(Icon::More.size(Size::Inline).label(&name).sense_click());
+    egui::Popup::menu(&r).show(|ui| {
+        for act in acts {
+            let b = ui.add_enabled(act.enabled, egui::Button::new(&act.label));
+            a11y::name(&b, egui::Role::Button, &act.name);
+            if b.clicked() {
+                (act.run)();
+                ui.close();
+            }
+        }
+    });
+    egui_pop_core::overlay::follow_menu(&r, "jobs row menu");
 }
 
 /// Lines without their ANSI escapes, for the plain console.
@@ -275,6 +425,60 @@ fn badge_icon(ui: &mut Ui, badge: &JobBadge) {
     }
 }
 
+/// A job's actions, the first declared rightmost: while it goes on,
+/// cancel, pause or resume (and dismiss once nothing may end it); once
+/// ended, dismiss, retry and its own.
+fn job_acts<'a>(
+    ctx: &egui::Context,
+    app: &'a AppHandle,
+    jobs: &'a JobsService,
+    job: &'a Job,
+) -> Vec<Act<'a>> {
+    let mut acts = Vec::new();
+    let dismiss = |acts: &mut Vec<Act<'a>>| {
+        let label = strings::tr(ctx, &txt::JOB_DISMISS);
+        acts.push(Act::new(ctx, label, &job.title, true, move || {
+            jobs.dismiss(&job.id);
+        }));
+    };
+    if job.active() {
+        if job.cancellable && job.state != JobState::Cancelling {
+            acts.push(ask_act(ctx, app, job, Request::Cancel));
+        }
+        if job.pausable && job.state == JobState::Running {
+            acts.push(ask_act(ctx, app, job, Request::Pause));
+        }
+        if job.state == JobState::Paused {
+            acts.push(ask_act(ctx, app, job, Request::Resume));
+        }
+        if job.orphaned.is_some() {
+            // Nothing may ever end it: it can be forgotten.
+            dismiss(&mut acts);
+        }
+    } else {
+        dismiss(&mut acts);
+        if job.retryable && job.state != JobState::Done {
+            acts.push(ask_act(ctx, app, job, Request::Retry));
+        }
+        for a in &job.actions {
+            let command = egui_pop_model::ids::CommandId::new(&a.command).ok();
+            let enabled = command.is_some();
+            acts.push(Act::new(
+                ctx,
+                a.title.clone(),
+                &job.title,
+                enabled,
+                move || {
+                    if let Some(id) = command {
+                        app.run(id, a.args.clone());
+                    }
+                },
+            ));
+        }
+    }
+    acts
+}
+
 /// Draws one job, its log console when open, and its children.
 pub fn job_row(ui: &mut Ui, app: &AppHandle, jobs: &JobsService, job: &Job, depth: usize) {
     let ctx = ui.ctx().clone();
@@ -297,72 +501,18 @@ pub fn job_row(ui: &mut Ui, app: &AppHandle, jobs: &JobsService, job: &Job, dept
         if let Some(badge) = &job.badge {
             badge_icon(ui, badge);
         }
-        ui.label(RichText::new(&job.title).strong());
         let color = match job.state {
             JobState::Failed => t.status.danger,
             JobState::Done if job.failed > 0 => t.status.warning,
             JobState::Done => t.status.success,
             _ => t.text.muted,
         };
-        ui.label(RichText::new(state_text(&ctx, job)).small().color(color));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if job.parent.is_some() {
-                return;
-            }
-            if job.active() {
-                if job.cancellable && job.state != JobState::Cancelling {
-                    ask_button(ui, app, job, Request::Cancel);
-                }
-                if job.pausable && job.state == JobState::Running {
-                    ask_button(ui, app, job, Request::Pause);
-                }
-                if job.state == JobState::Paused {
-                    ask_button(ui, app, job, Request::Resume);
-                }
-                if job.orphaned.is_some() {
-                    // Nothing may ever end it: it can be forgotten.
-                    let label = strings::tr(&ctx, &txt::JOB_DISMISS);
-                    let r = ui.small_button(&label);
-                    a11y::name(
-                        &r,
-                        egui::Role::Button,
-                        &strings::tr_args(
-                            &ctx,
-                            &txt::JOB_ACTION_NAME,
-                            &[("action", &label), ("job", &job.title)],
-                        ),
-                    );
-                    if r.clicked() {
-                        jobs.dismiss(&job.id);
-                    }
-                }
-            } else {
-                let label = strings::tr(&ctx, &txt::JOB_DISMISS);
-                let r = ui.small_button(&label);
-                a11y::name(
-                    &r,
-                    egui::Role::Button,
-                    &strings::tr_args(
-                        &ctx,
-                        &txt::JOB_ACTION_NAME,
-                        &[("action", &label), ("job", &job.title)],
-                    ),
-                );
-                if r.clicked() {
-                    jobs.dismiss(&job.id);
-                }
-                if job.retryable && job.state != JobState::Done {
-                    ask_button(ui, app, job, Request::Retry);
-                }
-                for a in &job.actions {
-                    if ui.small_button(&a.title).clicked()
-                        && let Ok(id) = egui_pop_model::ids::CommandId::new(&a.command)
-                    {
-                        app.run(id, a.args.clone());
-                    }
-                }
-            }
-        });
+        let acts = if job.parent.is_some() {
+            Vec::new()
+        } else {
+            job_acts(&ctx, app, jobs, job)
+        };
+        row_head(ui, &job.title, None, &state_text(&ctx, job), color, acts);
     });
     let inset = indent + t.size.icon_inline + t.space.s;
     ui.horizontal(|ui| {
@@ -448,13 +598,17 @@ fn row_tone(state: RowState) -> Tone {
     }
 }
 
-/// An application row's action as a button: its label (the kind's, or
-/// its own), named with the row; a click runs its command.
-fn row_action(ui: &mut Ui, app: &AppHandle, row: &JobRow, action: &RowAction) {
-    let ctx = ui.ctx().clone();
+/// An application row's action: its label (the kind's, or its own),
+/// named with the row; a click runs its command.
+fn row_act<'a>(
+    ctx: &egui::Context,
+    app: &'a AppHandle,
+    row: &JobRow,
+    action: &'a RowAction,
+) -> Act<'a> {
     let label = action.title.clone().unwrap_or_else(|| {
         strings::tr(
-            &ctx,
+            ctx,
             match action.kind {
                 RowActionKind::Cancel => &strings::CANCEL,
                 RowActionKind::Retry => &strings::RETRY,
@@ -464,24 +618,12 @@ fn row_action(ui: &mut Ui, app: &AppHandle, row: &JobRow, action: &RowAction) {
     });
     let command = egui_pop_model::ids::CommandId::new(&action.command).ok();
     let busy = command.as_ref().is_some_and(|c| app.running(c));
-    let r = ui.add_enabled(
-        command.is_some() && !busy,
-        egui::Button::new(&label).small(),
-    );
-    a11y::name(
-        &r,
-        egui::Role::Button,
-        &strings::tr_args(
-            &ctx,
-            &txt::JOB_ACTION_NAME,
-            &[("action", &label), ("job", &row.title)],
-        ),
-    );
-    if r.clicked()
-        && let Some(command) = command
-    {
-        app.run(command, action.args.clone());
-    }
+    let enabled = command.is_some() && !busy;
+    Act::new(ctx, label, &row.title, enabled, move || {
+        if let Some(command) = command {
+            app.run(command, action.args.clone());
+        }
+    })
 }
 
 /// Draws one row of an application's source: its symbol, title, state
@@ -496,22 +638,17 @@ pub fn source_row(ui: &mut Ui, app: &AppHandle, row: &JobRow) {
             if let Some(badge) = &row.badge {
                 badge_icon(ui, badge);
             }
-            let title = ui.label(RichText::new(&row.title).strong());
-            if let Some(detail) = &row.detail {
-                title.on_hover_text(detail);
-            }
             let color = match row.state {
                 RowState::Failed => t.status.danger,
                 RowState::Done => t.status.success,
                 _ => t.text.muted,
             };
-            ui.label(RichText::new(&state).small().color(color));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Right to left: the first declared ends up rightmost.
-                for action in &row.actions {
-                    row_action(ui, app, row, action);
-                }
-            });
+            let acts = row
+                .actions
+                .iter()
+                .map(|a| row_act(&ctx, app, row, a))
+                .collect();
+            row_head(ui, &row.title, row.detail.as_deref(), &state, color, acts);
         });
         let inset = if row.badge.is_some() {
             t.size.icon_inline + t.space.s

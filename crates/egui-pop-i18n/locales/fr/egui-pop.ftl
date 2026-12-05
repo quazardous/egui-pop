@@ -1474,6 +1474,8 @@ egui-pop-inspect-title = Élément inspecté
 
 egui-pop-job-action-name = { $action } : { $job }
 
+egui-pop-job-actions-name = Actions : { $job }
+
 egui-pop-job-asked = { $state }, en attente de l’hôte
 
 egui-pop-job-cancelled = annulée
