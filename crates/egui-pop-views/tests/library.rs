@@ -351,6 +351,54 @@ fn a_drag_out_carries_the_selection_or_the_image_under_the_pointer() {
 }
 
 #[test]
+fn a_plain_click_on_a_cell_does_not_drag_out() {
+    let mut h = harness(20, false, false, CullKeymap::lightroom());
+    h.state_mut().drag_out = true;
+    h.run();
+    let at = cell(&h, 3).rect().center();
+    // A press held over a pass (a quarter of a second in the harness),
+    // then let go where it was: a click.
+    h.hover_at(at);
+    h.run();
+    h.drag_at(at);
+    h.step();
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    assert!(
+        !h.state()
+            .signals
+            .iter()
+            .any(|s| matches!(s, Signal::DragOut { .. })),
+        "{:?}",
+        h.state().signals
+    );
+    assert_eq!(h.state().state.selection().keys(), &[3]);
+    // Moved past the threshold, it carries the image.
+    h.state_mut().signals.clear();
+    let to = cell(&h, 9).rect().center();
+    h.drag_at(at);
+    h.run();
+    for i in 1..=4 {
+        h.hover_at(at + (to - at) * (i as f32 / 4.0));
+        h.run();
+    }
+    h.drop_at(to);
+    h.run();
+    assert!(
+        h.state()
+            .signals
+            .contains(&Signal::DragOut { keys: vec![3] }),
+        "{:?}",
+        h.state().signals
+    );
+}
+
+#[test]
 fn rating_keys_mark_the_selection_and_auto_advance_moves_on() {
     let mut h = harness(
         100,

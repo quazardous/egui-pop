@@ -402,6 +402,10 @@ struct ViewMem {
     band: Option<(Vec2, Vec2, Modifiers)>,
     /// How many images a drag out of the view carries, while it lasts.
     carry: Option<usize>,
+    /// Where a press that may become a drag out landed, in content
+    /// coordinates, until the pointer has moved past the drag threshold
+    /// (a drag out) or is let go (a click).
+    armed: Option<Vec2>,
 }
 
 /// A library's state between passes: the selection, the stacks
@@ -569,7 +573,8 @@ pub enum Signal<K> {
         key: K,
     },
     /// A drag started on a cell of a view built with
-    /// [`ThumbGrid::drag_out`]: these images go, the selection when the
+    /// [`ThumbGrid::drag_out`], once the pointer has moved past the drag
+    /// threshold (a click is not a drag): these images go, the selection when the
     /// cell is in it, else that cell's image alone (the selection is
     /// left as it is). The application sets its drag payload.
     DragOut {
@@ -729,8 +734,9 @@ impl<'a> ThumbGrid<'a> {
 
     /// A drag that starts on a cell carries images out instead of
     /// drawing a rubber band, which then starts from the space between
-    /// cells (off by default): the view signals [`Signal::DragOut`] as
-    /// it starts, for the application to set its payload
+    /// cells (off by default): the view signals [`Signal::DragOut`] once
+    /// the pointer has moved past egui's drag threshold (a press or a
+    /// click alone signals nothing), for the application to set its payload
     /// (`egui::DragAndDrop::set_payload`) and its drop targets to take
     /// it; while it lasts the cursor shows a carry and the pointer how
     /// many images go.
@@ -980,6 +986,7 @@ impl<'a> ThumbGrid<'a> {
         let index = |p: usize| order.map.as_ref().map_or(p, |m| m[p]);
         let mut band = mem.band.take();
         let mut carry = mem.carry.take();
+        let mut armed = mem.armed.take();
         let drag_out = self.drag_out;
         let mut take_focus = false;
         let mut built = 0;
@@ -1018,15 +1025,32 @@ impl<'a> ThumbGrid<'a> {
             let visible = Rect::from_min_size(origin + viewport.min.to_vec2(), viewport.size());
             let bg = ui.interact(visible, id.with("band"), Sense::DRAG);
             // A drag out starts on a cell: the selection when the cell is
-            // in it, else the cell's image alone.
-            let carried = (drag_out && bg.drag_started())
-                .then(|| bg.interact_pointer_pos())
-                .flatten()
-                .and_then(|p| {
-                    let at = (p - origin).to_pos2();
-                    cells_in(Rect::from_min_max(at, at), grid, cols, n, cell, gap, line)
-                        .first()
-                        .map(|&q| items.key(index(q)))
+            // in it, else the cell's image alone. A drag-only area starts
+            // dragging on the press, so the press on a cell arms it and
+            // the drag out starts once the pointer has moved past the drag
+            // threshold: a click carries nothing.
+            let on_cell = |at: Vec2| {
+                let at = at.to_pos2();
+                cells_in(Rect::from_min_max(at, at), grid, cols, n, cell, gap, line)
+                    .first()
+                    .copied()
+            };
+            if drag_out
+                && bg.drag_started()
+                && let Some(p) = bg.interact_pointer_pos()
+                && on_cell(p - origin).is_some()
+            {
+                armed = Some(p - origin);
+            }
+            if !bg.dragged() {
+                armed = None;
+            }
+            let decided = ui.input(|i| i.pointer.is_decidedly_dragging());
+            let carried = armed
+                .filter(|_| decided)
+                .and_then(|at| {
+                    armed = None;
+                    on_cell(at).map(|q| items.key(index(q)))
                 })
                 .map(|key| {
                     if selection.contains(&key) {
@@ -1049,7 +1073,7 @@ impl<'a> ThumbGrid<'a> {
                     carry = None;
                 }
             }
-            if mode == Mode::Multiple && carry.is_none() {
+            if mode == Mode::Multiple && carry.is_none() && armed.is_none() {
                 if bg.drag_started()
                     && let Some(p) = bg.interact_pointer_pos()
                 {
@@ -1328,6 +1352,7 @@ impl<'a> ThumbGrid<'a> {
         ops.extend(cell_ops);
         mem.band = band;
         mem.carry = carry;
+        mem.armed = armed;
         if let Some(count) = carry {
             rows::carry_count(ui, count);
         }
