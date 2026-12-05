@@ -3,7 +3,7 @@
 //! which screen. Saved as the `layout` document, restored at start-up,
 //! repaired when it no longer matches the panels or the screens.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -11,6 +11,11 @@ use serde_json::Value as Json;
 use crate::doc::{Schema, same};
 use crate::ids::PanelId;
 use crate::panels::{Area, Panels};
+
+/// The main application window's id in a layout: its areas, its detached
+/// windows and its floating groups ([`Layout::panels_in_window`]); every
+/// other window is named by its own id ([`Layout::windows`]).
+pub const MAIN_WINDOW: &str = "main";
 
 /// Tabs, splits and grids of one area.
 ///
@@ -1239,6 +1244,171 @@ impl Layout {
                 .find(|(_, n)| n.panels().contains(&panel))
                 .map(|(a, _)| (w.window.as_str(), *a))
         })
+    }
+
+    /// Every panel an application window holds: for [`MAIN_WINDOW`] those
+    /// in its areas, its detached windows and its floating groups; for
+    /// another, those docked in its own areas ([`Layout::windows`]).
+    ///
+    /// ```
+    /// use egui_pop_model::ids::PanelId;
+    /// use egui_pop_model::layout::{Layout, MAIN_WINDOW};
+    /// use egui_pop_model::panels::Area;
+    ///
+    /// let [tree, log] = [PanelId::from_static("app.tree"), PanelId::from_static("app.log")];
+    /// let mut layout = Layout::default();
+    /// layout.place(&tree, Area::StartSide);
+    /// layout.place_in_window(&log, "activity", Area::Bottom);
+    /// assert_eq!(layout.panels_in_window(MAIN_WINDOW), [&tree]);
+    /// assert_eq!(layout.panels_in_window("activity"), [&log]);
+    /// ```
+    pub fn panels_in_window(&self, window: &str) -> Vec<&PanelId> {
+        if window == MAIN_WINDOW {
+            let mut v: Vec<&PanelId> = self.areas.iter().flat_map(|(_, n)| n.panels()).collect();
+            v.extend(self.auxiliary.iter().flat_map(|a| a.panels()));
+            v.extend(self.floating.iter().flat_map(|g| g.panels()));
+            v
+        } else {
+            self.window_areas(window)
+                .map(|w| w.panels().collect())
+                .unwrap_or_default()
+        }
+    }
+
+    /// The application window a closed panel belongs to: the one its
+    /// last place was in, the main window without one.
+    fn closed_in(&self, panel: &PanelId) -> &str {
+        self.closed
+            .get(panel)
+            .and_then(DormantPlace::window)
+            .unwrap_or(MAIN_WINDOW)
+    }
+
+    /// This layout with one application window's part taken from `from`,
+    /// every other window left as it is here: what a change made to one
+    /// window (a place switched in it) puts in.
+    ///
+    /// The part of [`MAIN_WINDOW`] is its areas, its detached windows,
+    /// its floating groups and what goes with them (folded and overlaid
+    /// areas, flyouts, docked groups); another window's part is its own
+    /// areas. A panel this layout shows in another window stays there:
+    /// `from` cannot take it, show it or close it. Closed panels follow
+    /// the window they were closed in, and instances the window that
+    /// holds them.
+    ///
+    /// ```
+    /// use egui_pop_model::ids::PanelId;
+    /// use egui_pop_model::layout::{Layout, MAIN_WINDOW};
+    /// use egui_pop_model::panels::Area;
+    ///
+    /// let [tree, log] = [PanelId::from_static("app.tree"), PanelId::from_static("app.log")];
+    /// // Shown: the log docked in a second window.
+    /// let mut shown = Layout::default();
+    /// shown.place(&tree, Area::StartSide);
+    /// shown.place_in_window(&log, "activity", Area::Bottom);
+    /// // A place's layout for the main window, which had the log there.
+    /// let mut place = Layout::default();
+    /// place.place(&tree, Area::EndSide);
+    /// place.place(&log, Area::Bottom);
+    /// let merged = shown.with_window_from(&place, MAIN_WINDOW);
+    /// assert_eq!(merged.area_of(&tree), Some(Area::EndSide));
+    /// assert_eq!(merged.window_place(&log), Some(("activity", Area::Bottom)));
+    /// assert_eq!(merged.area_of(&log), None);
+    /// ```
+    pub fn with_window_from(&self, from: &Layout, window: &str) -> Layout {
+        let elsewhere: BTreeSet<PanelId> = {
+            let here: BTreeSet<&PanelId> = self.panels_in_window(window).into_iter().collect();
+            self.placed()
+                .into_iter()
+                .filter(|p| !here.contains(p))
+                .cloned()
+                .collect()
+        };
+        let mut out = self.clone();
+        if window == MAIN_WINDOW {
+            // The main window's part alone, cut of what other windows show.
+            let mut part = Layout {
+                areas: from.areas.clone(),
+                auxiliary: from.auxiliary.clone(),
+                folded: from.folded.clone(),
+                over: from.over.clone(),
+                flyouts: from.flyouts.clone(),
+                floating: from.floating.clone(),
+                docked_groups: from.docked_groups.clone(),
+                ..Layout::default()
+            };
+            for p in &elsewhere {
+                part.remove(p);
+                part.flyouts.remove(p);
+                for g in &mut part.docked_groups {
+                    g.take(p);
+                }
+            }
+            part.docked_groups.retain(|g| g.panels().count() > 1);
+            out.areas = part.areas;
+            out.auxiliary = part.auxiliary;
+            out.folded = part.folded;
+            out.over = part.over;
+            out.flyouts = part.flyouts;
+            out.floating = part.floating;
+            out.docked_groups = part.docked_groups;
+        } else {
+            let taken = from.window_areas(window).cloned().and_then(|w| {
+                let mut part = Layout {
+                    windows: vec![w],
+                    ..Layout::default()
+                };
+                for p in &elsewhere {
+                    part.remove(p);
+                }
+                part.windows.pop()
+            });
+            let at = out.windows.iter().position(|w| w.window == window);
+            match (at, taken) {
+                (Some(at), Some(w)) => out.windows[at] = w,
+                (Some(at), None) => {
+                    out.windows.remove(at);
+                }
+                (None, Some(w)) => out.windows.push(w),
+                (None, None) => {}
+            }
+        }
+        // Closed panels: those of the other windows as they are here, the
+        // window's own as `from` has them; never one shown.
+        let shown: BTreeSet<PanelId> = out.placed().into_iter().cloned().collect();
+        let mut hidden: Vec<PanelId> = Vec::new();
+        let mut closed: BTreeMap<PanelId, DormantPlace> = BTreeMap::new();
+        let kept = self.hidden.iter().filter(|p| self.closed_in(p) != window);
+        let taken = from.hidden.iter().filter(|p| from.closed_in(p) == window);
+        for (p, layout) in kept.map(|p| (p, self)).chain(taken.map(|p| (p, from))) {
+            if shown.contains(p) || hidden.contains(p) {
+                continue;
+            }
+            hidden.push(p.clone());
+            if let Some(place) = layout.closed.get(p) {
+                closed.insert(p.clone(), place.clone());
+            }
+        }
+        out.hidden = hidden;
+        out.closed = closed;
+        // Instances: those another window holds (or closed there) as they
+        // are here, the others as `from` has them.
+        let mut instances: Vec<PanelInstance> = self
+            .instances
+            .iter()
+            .filter(|i| {
+                elsewhere.contains(&i.id)
+                    || (self.hidden.contains(&i.id) && self.closed_in(&i.id) != window)
+            })
+            .cloned()
+            .collect();
+        for i in &from.instances {
+            if !instances.iter().any(|k| k.id == i.id) {
+                instances.push(i.clone());
+            }
+        }
+        out.instances = instances;
+        out
     }
 
     /// Docks a panel in an area of an application window other than the
