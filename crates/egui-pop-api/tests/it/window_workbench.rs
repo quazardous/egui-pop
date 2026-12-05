@@ -884,3 +884,64 @@ fn a_tab_dropped_in_an_empty_centre_dock_docks_there() {
     assert!(names.iter().any(|n| n == "outline body"), "{names:?}");
     assert!(!names.iter().any(|n| n == "Drop a panel here"), "{names:?}");
 }
+
+/// Declared closed, on the end side, never narrower than 300 points.
+const INSPECTOR: PanelId = PanelId::from_static("wide.inspector");
+
+struct Wide;
+
+impl Plugin for Wide {
+    fn id(&self) -> PluginId {
+        PluginId::from_static("wide")
+    }
+
+    fn connect(&mut self, ctx: &mut Ctx<'_>) -> Result<(), PluginError> {
+        ctx.panel(
+            PanelSpec::new(INSPECTOR, "Inspector", Area::EndSide)
+                .min_size(300.0)
+                .closed(),
+            |ui, _| {
+                ui.label("inspector body");
+            },
+        )?;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_windows_side_area_is_never_narrower_than_its_panels_least_size() {
+    // The window's content ends where its end side area begins: the area
+    // is at least the window's width less the content's right edge.
+    let content_right = Arc::new(Mutex::new(f32::NAN));
+    let mut m = MultiWindow::new(|ctx| App::builder().plugin(Wide).build(ctx).unwrap());
+    let right = Arc::clone(&content_right);
+    m.app().open_window(
+        WindowSpec::new("b", "B").size([640.0, 480.0]),
+        move |ui, _| {
+            *right.lock().unwrap() = ui.max_rect().right();
+            ui.label("b content");
+        },
+    );
+    m.root_pass();
+    let vb = m.app().window_viewport(&"b".into()).unwrap();
+    m.window_pass(vb);
+    m.app().open_panel(ask(&INSPECTOR).origin("b")).unwrap();
+    assert_eq!(place(&m, &INSPECTOR), at("b", Area::EndSide));
+    let side = |m: &mut MultiWindow| {
+        for _ in 0..3 {
+            m.window_pass(vb);
+        }
+        assert!(m.names(vb).iter().any(|n| n == "inspector body"));
+        640.0 - *content_right.lock().unwrap()
+    };
+    // Its own least size (`PanelSpec::min_size`), over the window's
+    // default share (160 points in a 640-point window).
+    let width = side(&mut m);
+    assert!(width >= 300.0, "the end side is {width} wide, under 300");
+    assert!(width < 420.0, "the end side is {width} wide");
+    // The application raises it while it runs, as for the main window.
+    m.app()
+        .set_shell_panel_min_size(INSPECTOR, Some(420.0.into()));
+    let width = side(&mut m);
+    assert!(width >= 420.0, "the end side is {width} wide, under 420");
+}

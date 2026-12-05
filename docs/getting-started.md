@@ -163,6 +163,7 @@ out.textures_delta.clear();
 | `combo_box(combo, ..)` | egui's combo box with its box from the kit's `combo-box` |
 | `scroll_area(area, ..)` | egui's scroll area with its bars' colours from the kit's `scroll-bar` (their width, margin, placement and visibility come with the theme, in every scroll area) |
 | `row(Row, ..)`, `grid(Grid, ..)` | cells on tracks, on one text baseline, `Space` apart (below) |
+| `flow(Flow, ..)` | whole cells left to right, wrapping to the next line those that do not fit (below) |
 
 ### Rows and grids
 
@@ -217,6 +218,31 @@ Cells are placed from the sizes and baselines they had on the previous
 pass; when those change, the layout asks egui for one more pass, as
 egui's own `Grid` does, so nothing is measured twice at rest. The
 gallery's `roles` page shows them.
+
+`ui.flow` places whole cells left to right and moves a cell that does not
+fit to the next line, whole: a bar of actions in a narrow panel keeps each
+button on one line. egui's `horizontal_wrapped` wraps only widgets placed
+directly in it, never a child `Ui` (a toned button, an `add_enabled_ui`
+scope); a flow wraps any cell, from the size it had on the previous pass.
+
+```rust
+use egui_pop::core::ui::Flow;
+use egui_pop::egui;
+use egui_pop::prelude::*;
+
+fn actions(ui: &mut egui::Ui, can_delete: bool) {
+    ui.flow(Flow::new(), |f| {
+        f.cell(|ui| ui.button_tone(Tone::Accent, "Save as template"));
+        f.cell(|ui| ui.add_enabled_ui(can_delete, |ui| ui.button_tone(Tone::Danger, "Delete")));
+        f.cell(|ui| ui.button("Export"));
+    });
+}
+
+let ctx = egui::Context::default();
+egui_pop::theme::install(&ctx, &ThemeSpec::new("pop-dark"));
+let mut out = ctx.run_ui(Default::default(), |ui| actions(ui, false));
+out.textures_delta.clear();
+```
 
 ## Next
 

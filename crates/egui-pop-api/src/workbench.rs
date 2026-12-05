@@ -1927,6 +1927,42 @@ impl Workbench {
         self.specs.iter().find(|s| s.id == *id)
     }
 
+    /// An area's least, asked-for and largest size across (`0.0` and
+    /// infinity when none is set), from the panels it holds: the largest
+    /// least size of its panels, a least size the application set
+    /// (`bounds`, `AppBuilder::shell_panel_min_size`) replacing the
+    /// panel's own `PanelSpec::min_size`; the smallest largest size the
+    /// application set; the largest `PanelSpec::default_size`. `across`
+    /// is the window's content width, for sizes given as a share of it.
+    /// The main window's areas and every application window's take their
+    /// sizes from it.
+    pub(crate) fn area_sizes(
+        &self,
+        panels: &[PanelId],
+        bounds: &[(PanelId, ShellBounds)],
+        across: f32,
+    ) -> (f32, f32, f32) {
+        let set = |p: &PanelId| bounds.iter().find(|(id, _)| id == p).map(|(_, b)| *b);
+        let mut min = 0.0_f32;
+        let mut default = 0.0_f32;
+        for p in panels {
+            let spec = self.spec(p);
+            let own = spec.map_or(0.0, |s| s.min_size);
+            min = min.max(
+                set(p)
+                    .and_then(|b| b.min)
+                    .map_or(own, |m| m.resolve(across)),
+            );
+            default = default.max(spec.and_then(|s| s.default_size).unwrap_or(0.0));
+        }
+        let max = panels
+            .iter()
+            .filter_map(|p| set(p).and_then(|b| b.max))
+            .map(|m| m.resolve(across))
+            .fold(f32::INFINITY, f32::min);
+        (min, default, max)
+    }
+
     fn panels(&self) -> Panels {
         let mut p = Panels::new();
         for s in &self.specs {
@@ -4571,31 +4607,7 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui) {
         });
         let sizes: BTreeMap<Area, (f32, f32, f32)> = Area::ALL
             .into_iter()
-            .map(|a| {
-                let panels = wb.panels_in(a);
-                let specs: Vec<&PanelSpec> = panels.iter().filter_map(|p| wb.spec(p)).collect();
-                let set = |p: &PanelId| bounds.iter().find(|(id, _)| id == p).map(|(_, b)| *b);
-                // A least size the application set replaces the panel's own.
-                let min = panels
-                    .iter()
-                    .zip(&specs)
-                    .map(|(p, s)| {
-                        set(p)
-                            .and_then(|b| b.min)
-                            .map_or(s.min_size, |m| m.resolve(across))
-                    })
-                    .fold(0.0, f32::max);
-                let max = panels
-                    .iter()
-                    .filter_map(|p| set(p).and_then(|b| b.max))
-                    .map(|m| m.resolve(across))
-                    .fold(f32::INFINITY, f32::min);
-                let default = specs
-                    .iter()
-                    .filter_map(|s| s.default_size)
-                    .fold(0.0, f32::max);
-                (a, (min, default, max))
-            })
+            .map(|a| (a, wb.area_sizes(&wb.panels_in(a), &bounds, across)))
             .collect();
         (wb.areas(), sizes, before)
     };

@@ -3082,8 +3082,9 @@ impl AppHandle {
     /// application runs, as [`AppBuilder::shell_panel_min_size`] does at
     /// build time: a size its content needs, measured with the fonts and
     /// the text size of the moment (a header's row of buttons), set each
-    /// frame or when it changes. The area widens to it on the next pass;
-    /// the user's drag stops there. `None` puts back the panel's own
+    /// frame or when it changes. The area widens to it on the next pass,
+    /// in the main window or in the application window that holds the
+    /// panel; the user's drag stops there. `None` puts back the panel's own
     /// least (`PanelSpec::min_size`, or egui-pop's).
     ///
     /// ```
@@ -4192,7 +4193,8 @@ impl AppBuilder {
     /// `PANEL_INSPECTOR`: their width), in points or as a share of the
     /// window ([`ShellSize`](crate::workbench::ShellSize)), instead of
     /// egui-pop's (120 points for the side bar, 160 for the inspector) or
-    /// the panel's own `PanelSpec::min_size`. Dragging stops there. A
+    /// the panel's own `PanelSpec::min_size`. Dragging stops there, in
+    /// the main window and in an application window's side areas alike. A
     /// least size measured from the panel's content, while running:
     /// [`AppHandle::set_shell_panel_min_size`].
     ///
