@@ -41,7 +41,7 @@ pub use crate::theme::TextRole;
 use crate::theme::Tokens;
 
 pub mod layout;
-pub use layout::{Align, Cells, Grid, Length, Row, Track};
+pub use layout::{Align, Cells, Flow, FlowCells, Grid, Length, Row, Track};
 
 /// Spacing by intent (`space.inline`, `group`, `section`, `page`): what
 /// the space is for, each an alias of a step of the spacing scale, so
@@ -682,6 +682,17 @@ pub trait UiPop: sealed::Sealed {
     /// right with [`Cells::header`] and [`Cells::cell`]: a header/value
     /// grid, folding to one column when narrow ([`Grid::fold_below`]).
     fn grid<R>(&mut self, grid: Grid, add: impl FnOnce(&mut Cells<'_>) -> R) -> InnerResponse<R>;
+
+    /// Whole cells left to right, `add` filling them in order with
+    /// [`FlowCells::cell`]: a cell that does not fit on the line moves to
+    /// the next one whole, child `Ui`s included (toned buttons, enabled
+    /// scopes), as egui's `horizontal_wrapped` does only for plain widgets
+    /// ([`Flow`]).
+    fn flow<R>(
+        &mut self,
+        flow: Flow,
+        add: impl FnOnce(&mut FlowCells<'_>) -> R,
+    ) -> InnerResponse<R>;
 }
 
 impl UiPop for Ui {
@@ -930,6 +941,14 @@ impl UiPop for Ui {
 
     fn grid<R>(&mut self, grid: Grid, add: impl FnOnce(&mut Cells<'_>) -> R) -> InnerResponse<R> {
         layout::show(self, grid.0, add)
+    }
+
+    fn flow<R>(
+        &mut self,
+        flow: Flow,
+        add: impl FnOnce(&mut FlowCells<'_>) -> R,
+    ) -> InnerResponse<R> {
+        layout::show_flow(self, flow, add)
     }
 }
 

@@ -1,11 +1,11 @@
 //! Rows and grids of `UiPop` (`egui_pop_core::ui::layout`): cells on one text baseline,
 //! tracks by content, fraction and em, equal widths, a header/value grid
-//! folding to one column when narrow.
+//! folding to one column when narrow; a flow wrapping whole cells.
 
 use egui::epaint::Shape;
 use egui::{Context, FullOutput, RawInput, Rect, Ui, pos2, vec2};
 use egui_pop_core::theme::{self, ThemeSpec, Tokens};
-use egui_pop_core::ui::{Align, Grid, Length, Row, Space, Track, UiPop};
+use egui_pop_core::ui::{Align, Flow, Grid, Length, Row, Space, Tone, Track, UiPop};
 
 fn context() -> Context {
     let ctx = Context::default();
@@ -238,4 +238,90 @@ fn equal_widths_make_a_button_bar_and_follow_its_labels() {
         narrow[0].width() < wide[0].width(),
         "shrinks with its labels"
     );
+}
+
+/// A bar of actions as a narrow side panel shows them: toned buttons and
+/// buttons in enabled and disabled scopes, each a child `Ui`. The buttons'
+/// rectangles, and the right edge of the space they were given.
+fn action_bar(ctx: &Context, width: f32) -> (Vec<Rect>, f32) {
+    let mut rects = Vec::new();
+    let mut right = 0.0;
+    frames(ctx, width, |ui| {
+        rects.clear();
+        right = ui.max_rect().right();
+        ui.flow(Flow::new().id_salt("actions"), |f| {
+            rects.push(
+                f.cell(|ui| ui.button_tone(Tone::Accent, "Save as template"))
+                    .rect,
+            );
+            rects.push(
+                f.cell(|ui| ui.add_enabled_ui(true, |ui| ui.button_tone(Tone::Danger, "Delete")))
+                    .inner
+                    .rect,
+            );
+            rects.push(
+                f.cell(|ui| ui.add_enabled_ui(false, |ui| ui.button("Duplicate")))
+                    .inner
+                    .rect,
+            );
+            rects.push(f.cell(|ui| ui.button_tone(Tone::Info, "Export")).rect);
+        });
+    });
+    (rects, right)
+}
+
+#[test]
+fn a_flow_too_narrow_wraps_whole_toned_and_scoped_buttons() {
+    let ctx = context();
+    let (wide, _) = action_bar(&ctx, 1000.0);
+    let tops: Vec<f32> = wide.iter().map(|r| r.top()).collect();
+    assert!(
+        tops.iter().all(|t| (t - tops[0]).abs() < 0.5),
+        "a wide enough flow is one line: {wide:?}"
+    );
+    for pair in wide.windows(2) {
+        assert!(
+            pair[0].right() <= pair[1].left(),
+            "in order, apart: {wide:?}"
+        );
+    }
+    let total = wide.last().unwrap().right() - wide[0].left();
+
+    let ctx = context();
+    let width = (total * 0.6).round();
+    let (narrow, right) = action_bar(&ctx, width);
+    let height = wide[0].height();
+    for r in &narrow {
+        assert!(
+            r.right() <= right + 0.5,
+            "{r:?} past the right edge {right}: {narrow:?}"
+        );
+        // Whole: one line high, as wide as on one line.
+        assert!(
+            (r.height() - height).abs() < 0.5,
+            "a button wrapped inside: {narrow:?}"
+        );
+    }
+    for (n, w) in narrow.iter().zip(&wide) {
+        assert!(
+            (n.width() - w.width()).abs() < 0.5,
+            "a button squeezed: {narrow:?}"
+        );
+    }
+    let lines = {
+        let mut tops: Vec<f32> = narrow.iter().map(|r| r.top().round()).collect();
+        tops.dedup();
+        tops.len()
+    };
+    assert!(
+        lines >= 2,
+        "too narrow for one line, yet one line: {narrow:?}"
+    );
+    for pair in narrow.windows(2) {
+        let next_line = pair[1].top() >= pair[0].bottom();
+        assert!(
+            next_line || pair[0].right() <= pair[1].left(),
+            "cells overlap: {narrow:?}"
+        );
+    }
 }

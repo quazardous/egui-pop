@@ -1,6 +1,7 @@
-//! Rows and grids: [`UiPop::row`] and
+//! Rows, grids and flows: [`UiPop::row`] and
 //! [`UiPop::grid`] place cells on tracks, align them on
-//! their text's baseline, and leave gaps of [`Space`] only.
+//! their text's baseline, and leave gaps of [`Space`] only;
+//! [`UiPop::flow`] places whole cells left to right and wraps them.
 //!
 //! A track is sized by its content ([`Track::CONTENT`]), by a share of what
 //! is left ([`Track::fr`]), by a share of the container ([`Track::percent`])
@@ -9,7 +10,7 @@
 //!
 //! ```
 //! use egui_pop_core::theme::{self, ThemeSpec};
-//! use egui_pop_core::ui::{Align, Grid, Length, Row, Space, Track, UiPop};
+//! use egui_pop_core::ui::{Align, Flow, Grid, Length, Row, Space, Track, UiPop};
 //!
 //! let ctx = egui::Context::default();
 //! theme::install(&ctx, &ThemeSpec::new("pop-dark"));
@@ -39,6 +40,11 @@
 //!         r.cell(|ui| ui.button("Cancel"));
 //!         r.cell(|ui| ui.button("OK"));
 //!     });
+//!     // Actions that wrap whole when narrow, never inside a button.
+//!     ui.flow(Flow::new(), |f| {
+//!         f.cell(|ui| ui.button("Save as template"));
+//!         f.cell(|ui| ui.add_enabled_ui(false, |ui| ui.button("Delete")).inner);
+//!     });
 //!     ui.space_role(Space::Group);
 //! });
 //! out.textures_delta.clear();
@@ -57,7 +63,7 @@ use std::hash::{Hash, Hasher};
 
 use egui::{
     Align as EguiAlign, AsIdSalt, IdSalt, InnerResponse, Layout, Pos2, Rect, Response, Sense,
-    Shape, TextStyle, TextWrapMode, Ui, UiBuilder, pos2,
+    Shape, TextStyle, TextWrapMode, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
 use super::{Space, TextRole, UiPop};
@@ -713,6 +719,148 @@ pub(super) fn show<R>(
     };
     let rect = Rect::from_min_max(avail.min, pos2(right, line_bottom.max(avail.top())));
     let response = ui.allocate_rect(rect, Sense::hover());
+    InnerResponse::new(inner, response)
+}
+
+/// Whole cells left to right, wrapping to the next line those that do not
+/// fit, shown by [`UiPop::flow`]: a bar of action buttons that keeps each
+/// button on one line in a narrow container. Cells are [`Space::Inline`]
+/// apart, lines [`Space::Inline`] apart, each cell centred on its line.
+///
+/// Unlike egui's `horizontal_wrapped`, which wraps only widgets placed
+/// directly in it, a flow wraps any cell, a child `Ui` included (a toned
+/// button, an `add_enabled_ui` scope): each cell is placed at the size it
+/// had on the previous pass.
+#[derive(Clone, Debug)]
+pub struct Flow {
+    id_salt: Option<IdSalt>,
+    gap: Space,
+    row_gap: Space,
+}
+
+impl Default for Flow {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Flow {
+    /// A flow with the default gaps.
+    pub fn new() -> Self {
+        Self {
+            id_salt: None,
+            gap: Space::Inline,
+            row_gap: Space::Inline,
+        }
+    }
+
+    /// Its id, for the sizes it keeps between passes; by default the
+    /// `Ui`'s next automatic id.
+    pub fn id_salt(mut self, salt: impl AsIdSalt) -> Self {
+        self.id_salt = Some(IdSalt::new(salt));
+        self
+    }
+
+    /// The space between cells on a line (`Space::Inline` by default).
+    pub fn gap(mut self, gap: Space) -> Self {
+        self.gap = gap;
+        self
+    }
+
+    /// The space between lines (`Space::Inline` by default).
+    pub fn row_gap(mut self, gap: Space) -> Self {
+        self.row_gap = gap;
+        self
+    }
+}
+
+/// The sizes of a flow's cells on the previous pass.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct FlowSizes(Vec<Vec2>);
+
+/// The cells of a [`Flow`], placed in order.
+pub struct FlowCells<'a> {
+    ui: &'a mut Ui,
+    prev: Vec<Vec2>,
+    next: Vec<Vec2>,
+    spacing: Vec2,
+}
+
+impl std::fmt::Debug for FlowCells<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FlowCells")
+            .field("index", &self.next.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl FlowCells<'_> {
+    /// The next cell, `add` drawing its content left to right (on one line,
+    /// text unwrapped); the cell moves to the next line whole when it does
+    /// not fit on this one.
+    pub fn cell<R>(&mut self, add: impl FnOnce(&mut Ui) -> R) -> R {
+        let index = self.next.len();
+        // Unknown on the first pass: placed at no size, measured, and the
+        // pass discarded.
+        let size = self.prev.get(index).copied().unwrap_or(Vec2::ZERO);
+        let spacing = self.spacing;
+        let layout = Layout::left_to_right(EguiAlign::Center);
+        let out = self.ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.spacing_mut().item_spacing = spacing;
+            ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+            add(ui)
+        });
+        self.next.push(out.response.rect.size());
+        out.inner
+    }
+}
+
+pub(super) fn show_flow<R>(
+    ui: &mut Ui,
+    flow: Flow,
+    add: impl FnOnce(&mut FlowCells<'_>) -> R,
+) -> InnerResponse<R> {
+    let id = match flow.id_salt {
+        Some(salt) => ui.make_persistent_id(salt),
+        None => {
+            let id = ui.next_auto_id();
+            ui.skip_ahead_auto_ids(1);
+            id
+        }
+    };
+    let tokens = Tokens::of(ui.ctx());
+    let prev = ui.data(|d| d.get_temp::<FlowSizes>(id));
+    let measuring = prev.is_none();
+    let prev = prev.unwrap_or_default().0;
+    let spacing = ui.spacing().item_spacing;
+    let gaps = vec2(flow.gap.points(&tokens), flow.row_gap.points(&tokens));
+    let layout = Layout::left_to_right(EguiAlign::Center).with_main_wrap(true);
+    let InnerResponse { inner, response } =
+        ui.scope_builder(UiBuilder::new().layout(layout), |ui| {
+            ui.spacing_mut().item_spacing = gaps;
+            let mut cells = FlowCells {
+                ui,
+                prev,
+                next: Vec::new(),
+                spacing,
+            };
+            let inner = add(&mut cells);
+            let close = |a: &Vec2, b: &Vec2| (*a - *b).abs().max_elem() < 0.5;
+            let changed = cells.prev.len() != cells.next.len()
+                || cells
+                    .prev
+                    .iter()
+                    .zip(&cells.next)
+                    .any(|(a, b)| !close(a, b));
+            (inner, changed.then_some(cells.next))
+        });
+    let (inner, next) = inner;
+    if let Some(next) = next {
+        ui.data_mut(|d| d.insert_temp(id, FlowSizes(next)));
+        ui.ctx().request_discard("egui-pop flow sizes changed");
+    } else if measuring {
+        ui.data_mut(|d| d.insert_temp(id, FlowSizes::default()));
+    }
     InnerResponse::new(inner, response)
 }
 
