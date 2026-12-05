@@ -42,5 +42,6 @@ mod release_fixtures;
 mod rerun_like;
 mod scenarios;
 mod shot;
+mod trace_volume;
 mod viewer_video;
 mod youtube_referrer;

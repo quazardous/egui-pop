@@ -191,6 +191,10 @@ pub use bus_contract_defer;
 pub use bus_contract_journal;
 pub use bus_contract_timings;
 pub use egui_pop_hooks;
+/// The kernel's trace tap (bus-kernel's `Trace` capability): a sink
+/// observing the bus hears each emit, listener heard, ask and drain, on
+/// the emitting thread, where [`drawing_panel`] names the panel drawing.
+pub use egui_pop_hooks::trace::{self, BusTrace};
 
 mod activate;
 pub use activate::raise_main_window;
@@ -198,6 +202,8 @@ pub(crate) mod areas;
 pub use areas::{AREA_POINTS, AREA_REGISTRY, UiAreas};
 pub(crate) mod budget;
 mod command_label;
+pub mod drawing;
+pub use drawing::{DrawingPanel, NetworkOf, drawing_panel};
 mod commands;
 pub(crate) mod journal;
 pub use command_label::{COMMAND_LABEL_POINTS, CommandLabel, CommandText};
