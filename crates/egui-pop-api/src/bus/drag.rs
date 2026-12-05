@@ -15,6 +15,17 @@
 //! - each pass, the **drop targets** say where they are, by window and by
 //!   id ([`target`]): over one, the target shows where the payload would
 //!   go (per-frame painting, the ADR's exception: no event per pass);
+//! - while the drag lasts, **every target that takes its payload is
+//!   highlighted**, wherever the pointer is, so the user sees where it
+//!   may go; a target that refuses it is not, until hovered (then its
+//!   outline says it refuses, with its reason);
+//! - targets **nest**: a panel's background and the rows or cells inside
+//!   it. Under the pointer, the **most specific** one wins, the smallest
+//!   that contains it (the last registered among equals), whatever the
+//!   order they were registered in: only that one sees the drag over it
+//!   ([`Seen::Over`]) and takes the drop, as VS Code's tree views resolve
+//!   a drop by the element under the pointer, the view as the fallback
+//!   (<https://code.visualstudio.com/api/references/vscode-api#TreeDragAndDropController>);
 //! - let go, the payload is delivered once, to the target under the
 //!   pointer: in the window it began in, or in another window, found from
 //!   the screen's coordinates where the system tells where windows are;
@@ -71,6 +82,10 @@ use crate::app::AppHandle;
 /// it waits: about a fifth of a second), where the system hides window
 /// positions.
 const RELEASED_PASSES: u8 = 12;
+
+/// The opacity of the outline of a target that takes the drag but is not
+/// under the pointer: the hovered one stands out.
+const CANDIDATE_OPACITY: f32 = 0.45;
 
 /// How long a drag hovers the same target before the title of what a
 /// drop would do shows beside its ghost, in seconds: the symbol says it
@@ -350,6 +365,10 @@ struct State {
     windows: BTreeMap<ViewportId, String>,
     /// The targets registered in each window's pass under way.
     targets: BTreeMap<ViewportId, Vec<Registered>>,
+    /// The targets each window registered in its last pass, to tell a
+    /// target whether a more specific one lies under the pointer before
+    /// this pass registers it.
+    last_targets: BTreeMap<ViewportId, Vec<Registered>>,
     /// The target under the pointer, per window, at its last pass's end.
     under: BTreeMap<ViewportId, Under>,
     delivered: Vec<Delivered>,
@@ -437,6 +456,22 @@ impl State {
         };
         self.end(end);
     }
+}
+
+/// The most specific of `targets` under `at`: the smallest containing it,
+/// the last registered among equals (drawn over the others).
+fn most_specific(targets: &[Registered], at: Pos2) -> Option<&Registered> {
+    targets
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.rect.contains(at))
+        .min_by(|(i, a), (j, b)| {
+            a.rect
+                .area()
+                .total_cmp(&b.rect.area())
+                .then_with(|| j.cmp(i))
+        })
+        .map(|(_, t)| t)
 }
 
 fn state(ctx: &Context) -> Arc<Mutex<State>> {
@@ -687,7 +722,13 @@ fn pointer_in(s: &Session, ctx: &Context) -> Option<Pos2> {
 /// A drop target for a payload of type `T`, in the window being drawn
 /// (`ctx`'s viewport), by its `id` (unique in its window) and its `rect`:
 /// what it sees of a drag this pass. `refusal` says why it does not take
-/// a payload, asked only while one hovers it.
+/// a payload, asked each pass while one is dragged: a target that takes
+/// it is highlighted, wherever the pointer is.
+///
+/// Targets nest: under the pointer, only the most specific (the
+/// smallest containing it) sees [`Seen::Over`] and takes the drop; the
+/// others around it see [`Seen::Nothing`], still highlighted as taking
+/// the drag.
 ///
 /// A drop is delivered to the target once: as [`Seen::Dropped`] (or
 /// [`Seen::Refused`]) in the pass it is let go over it, or in this
@@ -729,12 +770,14 @@ pub fn target<T: Any + Send + Sync>(
     };
     let pointer = pointer_in(s, ctx);
     let own = viewport == s.source;
-    let Some(at) = pointer.filter(|p| rect.contains(*p)) else {
-        return match pointer {
-            None if s.outside && !own => Seen::Unknown(payload),
-            _ => Seen::Nothing,
+    let Some(pointer) = pointer else {
+        return if s.outside && !own {
+            Seen::Unknown(payload)
+        } else {
+            Seen::Nothing
         };
     };
+    let released = s.released.is_some();
     let registered = Registered {
         id: id.to_string(),
         rect,
@@ -742,9 +785,29 @@ pub fn target<T: Any + Send + Sync>(
         action: None,
         title: None,
     };
+    if !rect.contains(pointer) {
+        // Not under the pointer: highlighted while it lasts, when it
+        // takes the drag.
+        if !released {
+            st.targets.entry(viewport).or_default().push(registered);
+        }
+        return Seen::Nothing;
+    }
+    let at = pointer;
+    // A more specific target under the pointer, this pass or the last:
+    // it takes the drag, this one is only highlighted.
+    let inner = |ts: Option<&Vec<Registered>>| {
+        ts.into_iter()
+            .flatten()
+            .any(|t| t.id != id && t.rect.contains(at) && t.rect.area() < rect.area())
+    };
+    if !released && (inner(st.targets.get(&viewport)) || inner(st.last_targets.get(&viewport))) {
+        st.targets.entry(viewport).or_default().push(registered);
+        return Seen::Nothing;
+    }
     // Let go outside its window, where no window could tell it was under
     // the pointer: the first that sees it over a target takes it.
-    if s.released.is_some() && ctx.input(|i| i.pointer.hover_pos()).is_some() {
+    if released && ctx.input(|i| i.pointer.hover_pos()).is_some() {
         st.deliver(window, &registered);
         let d = st.delivered.pop().expect("just delivered");
         return match d.refused {
@@ -752,7 +815,7 @@ pub fn target<T: Any + Send + Sync>(
             None => Seen::Dropped(payload),
         };
     }
-    if s.released.is_some() {
+    if released {
         return Seen::Nothing;
     }
     st.targets.entry(viewport).or_default().push(registered);
@@ -771,6 +834,9 @@ pub(crate) fn begin_pass(ctx: &Context, window: &str) {
     let viewport = ctx.viewport_id();
     st.windows.insert(viewport, window.to_string());
     st.targets.remove(&viewport);
+    if st.session.is_none() {
+        st.last_targets.clear();
+    }
     // Drops their target did not take in a whole pass of their window:
     // forgotten.
     st.delivered.retain_mut(|d| {
@@ -865,7 +931,7 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
         let targets = st.targets.remove(&viewport).unwrap_or_default();
         let found = st.session.as_ref().and_then(|s| {
             let at = pointer_in(s, ctx)?;
-            let t = targets.iter().rev().find(|t| t.rect.contains(at))?;
+            let t = most_specific(&targets, at)?;
             Some(Under {
                 window,
                 target: t.clone(),
@@ -896,6 +962,11 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
                     at,
                     ghost: s.ghost.clone(),
                     over: found.as_ref().map(|u| u.target.clone()),
+                    accepting: targets
+                        .iter()
+                        .filter(|t| t.refusal.is_none())
+                        .map(|t| (t.id.clone(), t.rect))
+                        .collect(),
                     since,
                 })
             });
@@ -903,6 +974,11 @@ pub(crate) fn end_pass(app: &AppHandle, ctx: &Context) {
             ctx,
             st.session.as_ref().is_some_and(|s| s.ghost != Ghost::None),
         );
+        if st.session.is_some() {
+            st.last_targets.insert(viewport, targets);
+        } else {
+            st.last_targets.clear();
+        }
         match found {
             Some(u) => {
                 st.under.insert(viewport, u);
@@ -1000,6 +1076,10 @@ pub struct GhostShown {
     pub ghost: Ghost,
     pub verdict: Option<Verdict>,
     pub target: Option<String>,
+    /// Every target of the window that takes the drag, highlighted, by
+    /// the id it registered with, in the order they registered: the one
+    /// under the pointer among them.
+    pub accepting: Vec<String>,
     /// What its tooltip says, or will once the pause is over: the
     /// refusal's reason, or the title of what a drop would do.
     pub hint: Option<String>,
@@ -1023,6 +1103,9 @@ struct Shown {
     at: Pos2,
     ghost: Ghost,
     over: Option<Registered>,
+    /// The targets of the window that take the drag, highlighted: their
+    /// ids and rectangles.
+    accepting: Vec<(String, Rect)>,
     /// How long the drag has hovered that target, in seconds.
     since: Option<f64>,
 }
@@ -1037,6 +1120,16 @@ impl Shown {
             Some(_) => Verdict::Refuses,
             None => Verdict::Takes(t.action),
         });
+        // Every target that takes the drag, faint; the one under the
+        // pointer, plain.
+        let over = self.over.as_ref().map(|t| t.id.as_str());
+        let mut faint = painter.clone();
+        faint.multiply_opacity(CANDIDATE_OPACITY);
+        for (id, rect) in &self.accepting {
+            if Some(id.as_str()) != over {
+                paint_target(&faint, *rect, false);
+            }
+        }
         if let Some(t) = &self.over {
             paint_target(&painter, t.rect, t.refusal.is_some());
         }
@@ -1047,6 +1140,7 @@ impl Shown {
                     ghost: self.ghost.clone(),
                     verdict,
                     target: self.over.as_ref().map(|t| t.id.clone()),
+                    accepting: self.accepting.iter().map(|(id, _)| id.clone()).collect(),
                     hint: self
                         .over
                         .as_ref()
