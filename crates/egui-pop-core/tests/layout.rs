@@ -325,3 +325,47 @@ fn a_flow_too_narrow_wraps_whole_toned_and_scoped_buttons() {
         );
     }
 }
+
+/// A flow of two buttons under a label in a tall window (600 points high):
+/// the top of the space the flow starts in, the buttons' rectangles.
+fn tall_flow(ctx: &Context, width: f32) -> (f32, Vec<Rect>) {
+    let mut top = 0.0;
+    let mut rects = Vec::new();
+    frames(ctx, width, |ui| {
+        rects.clear();
+        ui.label("Above");
+        top = ui.cursor().top();
+        ui.flow(Flow::new().id_salt("tall"), |f| {
+            rects.push(f.cell(|ui| ui.button("Save as template")).rect);
+            rects.push(f.cell(|ui| ui.button("Revert")).rect);
+        });
+    });
+    (top, rects)
+}
+
+#[test]
+fn a_flow_in_a_tall_parent_starts_at_the_top_and_wraps_downward() {
+    // One line: at the cursor's top, not centred in the height left.
+    let ctx = context();
+    let (top, wide) = tall_flow(&ctx, 1000.0);
+    for r in &wide {
+        assert!(
+            (r.top() - top).abs() < 0.5,
+            "the line is not at the top {top}: {wide:?}"
+        );
+    }
+
+    // Two lines: the first at the top, the second right below it.
+    let ctx = context();
+    let width = (wide[0].width() * 1.2).round();
+    let (top, narrow) = tall_flow(&ctx, width);
+    assert!(
+        (narrow[0].top() - top).abs() < 0.5,
+        "the first line is not at the top {top}: {narrow:?}"
+    );
+    let row_gap = Space::Inline.points(&Tokens::of(&ctx));
+    assert!(
+        (narrow[1].top() - (narrow[0].bottom() + row_gap)).abs() < 0.5,
+        "the second line is not right below the first (gap {row_gap}): {narrow:?}"
+    );
+}
