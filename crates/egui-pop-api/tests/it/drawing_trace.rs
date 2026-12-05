@@ -241,11 +241,11 @@ fn an_instance_draws_under_its_own_id() {
 }
 
 #[test]
-fn the_drawing_scope_names_window_viewport_and_network() {
+fn the_drawing_scope_names_window_viewport_and_topology() {
     let go: Rc<Cell<bool>> = Rc::default();
     let mut h = harness(go.clone());
     let app = h.state().handle().clone();
-    app.set_panel_network(|_, panel, window| {
+    app.set_panel_topology(|_, panel, window| {
         (window.is_none() && panel.as_str() == "demo.pinger").then(|| "main#1".to_string())
     });
     let scopes: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -261,11 +261,11 @@ fn the_drawing_scope_names_window_viewport_and_network() {
         ) && let Some(d) = bus::drawing_panel()
         {
             s.lock().unwrap().push(format!(
-                "{} window={:?} viewport_root={} network={:?}",
+                "{} window={:?} viewport_root={} topology={:?}",
                 d.panel(),
                 d.window(),
                 d.viewport() == egui::ViewportId::ROOT,
-                d.network()
+                d.topology()
             ));
         }
     });
@@ -273,6 +273,6 @@ fn the_drawing_scope_names_window_viewport_and_network() {
     h.step();
     assert_eq!(
         *scopes.lock().unwrap(),
-        ["demo.pinger window=None viewport_root=true network=Some(\"main#1\")"]
+        ["demo.pinger window=None viewport_root=true topology=Some(\"main#1\")"]
     );
 }
