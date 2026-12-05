@@ -835,25 +835,31 @@ pub(super) fn show_flow<R>(
     let spacing = ui.spacing().item_spacing;
     let gaps = vec2(flow.gap.points(&tokens), flow.row_gap.points(&tokens));
     let layout = Layout::left_to_right(EguiAlign::Center).with_main_wrap(true);
-    let InnerResponse { inner, response } =
-        ui.scope_builder(UiBuilder::new().layout(layout), |ui| {
-            ui.spacing_mut().item_spacing = gaps;
-            let mut cells = FlowCells {
-                ui,
-                prev,
-                next: Vec::new(),
-                spacing,
-            };
-            let inner = add(&mut cells);
-            let close = |a: &Vec2, b: &Vec2| (*a - *b).abs().max_elem() < 0.5;
-            let changed = cells.prev.len() != cells.next.len()
-                || cells
-                    .prev
-                    .iter()
-                    .zip(&cells.next)
-                    .any(|(a, b)| !close(a, b));
-            (inner, changed.then_some(cells.next))
-        });
+    // One line high to start with, as egui's `horizontal_wrapped`: the first
+    // line sits at the top and the next ones wrap downward. Without the cap,
+    // the first line is centred in all the height left in the parent.
+    let initial = vec2(
+        ui.available_size_before_wrap().x,
+        ui.spacing().interact_size.y,
+    );
+    let InnerResponse { inner, response } = ui.allocate_ui_with_layout(initial, layout, |ui| {
+        ui.spacing_mut().item_spacing = gaps;
+        let mut cells = FlowCells {
+            ui,
+            prev,
+            next: Vec::new(),
+            spacing,
+        };
+        let inner = add(&mut cells);
+        let close = |a: &Vec2, b: &Vec2| (*a - *b).abs().max_elem() < 0.5;
+        let changed = cells.prev.len() != cells.next.len()
+            || cells
+                .prev
+                .iter()
+                .zip(&cells.next)
+                .any(|(a, b)| !close(a, b));
+        (inner, changed.then_some(cells.next))
+    });
     let (inner, next) = inner;
     if let Some(next) = next {
         ui.data_mut(|d| d.insert_temp(id, FlowSizes(next)));
