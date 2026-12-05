@@ -257,17 +257,16 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
             .show(ui, |ui| window_strip(app, ui, &kit, window.as_str(), area));
         strips.push((area, r.response.rect));
     }
-    if open(Area::StartSide) {
-        egui::Panel::left(salt(Area::StartSide))
-            .resizable(true)
-            .default_size((size.x * 0.22).max(160.0))
-            .show(ui, |ui| dock(ui, Area::StartSide));
-    }
-    if open(Area::EndSide) {
-        egui::Panel::right(salt(Area::EndSide))
-            .resizable(true)
-            .default_size((size.x * 0.22).max(160.0))
-            .show(ui, |ui| dock(ui, Area::EndSide));
+    for area in [Area::StartSide, Area::EndSide] {
+        if !open(area) {
+            continue;
+        }
+        let panel = if area == Area::StartSide {
+            egui::Panel::left(salt(area))
+        } else {
+            egui::Panel::right(salt(area))
+        };
+        side_panel(app, panel, &areas, area, size.x).show(ui, |ui| dock(ui, area));
     }
     if open(Area::Bottom) {
         egui::Panel::bottom(salt(Area::Bottom))
@@ -337,6 +336,44 @@ pub(crate) fn show(app: &AppHandle, ui: &mut Ui, window: &WindowId, content: imp
     }
     // A tab dropped in, out of or between the windows' areas: its step.
     super::settle_area_moves(app);
+}
+
+/// A side area's egui panel sized as the main window's side areas are
+/// (`Workbench::area_sizes`): never narrower than the largest least size
+/// of its panels (`PanelSpec::min_size`, or the one the application set,
+/// `AppBuilder::shell_panel_min_size`, `AppHandle::set_shell_panel_min_size`),
+/// never wider than a largest size the application set, first as wide as
+/// the largest `PanelSpec::default_size` (else a share of the window).
+fn side_panel(
+    app: &AppHandle,
+    panel: egui::Panel,
+    areas: &[(Area, Node)],
+    area: Area,
+    across: f32,
+) -> egui::Panel {
+    let panels: Vec<PanelId> = areas
+        .iter()
+        .filter(|(a, _)| *a == area)
+        .flat_map(|(_, node)| node.panels().into_iter().cloned())
+        .collect();
+    let (min, default, max) = app
+        .workbench_mut()
+        .area_sizes(&panels, &app.shell_bounds(), across);
+    let default = if default > 0.0 {
+        default
+    } else {
+        (across * 0.22).max(160.0)
+    };
+    let max = max.max(min);
+    // The default first: egui lowers the least size to it.
+    let mut panel = panel.resizable(true).default_size(default.clamp(min, max));
+    if min > 0.0 {
+        panel = panel.min_size(min);
+    }
+    if max.is_finite() {
+        panel = panel.max_size(max);
+    }
+    panel
 }
 
 /// An empty centre dock says so, to the eye and to a screen reader, as the
