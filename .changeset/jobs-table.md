@@ -16,8 +16,8 @@ journal as `jobs.selected`, so a detail panel follows it. The columns are
 the state as a symbol, the job, its progress, When (its start, or its end
 once finished: "5 min ago" under an hour, else the time of day; sorted
 newest first), its duration and its actions; as the panel narrows the
-duration folds first, then the progress, then When, and the actions fold
-into one "…" menu below 96 points of title. Repeated finished runs of the
+duration folds first, then the progress, then the actions fold into one
+"…" menu, then When, each while the title keeps less than 96 points. Repeated finished runs of the
 same work fold into one row with their count ("×4") that opens to show
 each run; a failed run never folds. A row source's `JobRow` says when it
 `started` and `ended` (the wall clock) and the `fold` key of its runs.

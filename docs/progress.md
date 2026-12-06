@@ -479,8 +479,9 @@ above.
   progress and the duration sort from their headers; the table starts
   sorted by When, newest first.
 - **Narrow**: the title keeps 96 points; below, the duration folds
-  first, then the progress, then When, and last the actions fold into
-  one "…" menu ("Actions: title"). The columns never overlap.
+  first, then the progress, then the actions fold into one "…" menu
+  ("Actions: title"; nothing is lost), and last When goes. The columns
+  never overlap.
 - **Repeated runs**: the finished runs of one `fold` key (an egui-pop
   job's kind and title) are one row, the newest, with their count
   ("×4"); the count opens it to show each run ("Show the 4 runs of

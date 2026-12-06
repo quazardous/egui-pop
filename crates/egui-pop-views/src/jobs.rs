@@ -20,8 +20,9 @@
 //! finished: "5 min ago" under an hour, else the time of day), its
 //! duration and its actions (cancel, retry; folded into one "…" menu
 //! when the title would keep less than 96 points). As the panel narrows,
-//! the duration goes first, then the progress, then When. Sorted by
-//! When, newest first, until a header says otherwise.
+//! the duration goes first, then the progress, then the actions fold,
+//! then When goes. Sorted by When, newest first, until a header says
+//! otherwise.
 //!
 //! Repeated runs of the same work on the same target (a row's
 //! [`fold`](egui_pop_model::job_rows::JobRow::fold) key; a job's kind and
@@ -71,10 +72,11 @@ pub struct Fit {
 }
 
 /// What fits in `width`: the state and the job always, then When,
-/// the progress and the duration while the title keeps [`MIN_TITLE`]
-/// (the duration goes first, then the progress, then When), and the
-/// actions as buttons (`actions` wide) while it still does, else as one
-/// "…" (`more` wide). The job takes what is left.
+/// the progress and the duration, and the actions as buttons (`actions`
+/// wide) or as one "…" (`more` wide), while the title keeps
+/// [`MIN_TITLE`]. As room runs out, the duration goes first, then the
+/// progress, then the actions fold into their "…" (still all there),
+/// then When goes (what it says is lost). The job takes what is left.
 pub fn fit(width: f32, state: f32, actions: f32, more: f32) -> Fit {
     let optional = [
         (WHEN, WHEN_WIDTH),
@@ -85,10 +87,16 @@ pub fn fit(width: f32, state: f32, actions: f32, more: f32) -> Fit {
     let used = |shown: usize, actions: f32| {
         state + actions + optional[..shown].iter().map(|(_, w)| w).sum::<f32>()
     };
-    while shown > 0 && width - used(shown, actions) < MIN_TITLE {
+    let fits = |shown: usize, actions: f32| width - used(shown, actions) >= MIN_TITLE;
+    // The duration, then the progress.
+    while shown > 1 && !fits(shown, actions) {
         shown -= 1;
     }
-    let folded = actions > 0.0 && width - used(shown, actions) < MIN_TITLE;
+    // Then When, once even the folded actions leave the title too little.
+    if !fits(shown, actions) && !fits(shown, more.min(actions)) {
+        shown = 0;
+    }
+    let folded = actions > 0.0 && !fits(shown, actions);
     let actions = if folded { more } else { actions };
     let job = (width - used(shown, actions)).max(0.0);
     let mut columns = vec![(STATE, state), (JOB, job)];
@@ -436,7 +444,18 @@ mod tests {
         let narrow = fit(200.0, 28.0, 120.0, 28.0);
         assert_eq!(ids(&narrow), [STATE, JOB, ACTIONS]);
         assert!(narrow.folded);
-        for f in [&wide, &mid, &narrow] {
+        // Wider actions (another font, another language): they fold
+        // before When goes.
+        let crowded = fit(343.0, 36.0, 140.0, 36.0);
+        assert_eq!(ids(&crowded), [STATE, JOB, WHEN, ACTIONS]);
+        assert!(crowded.folded);
+        // Without room for When even beside a "…", the buttons come back.
+        let tight = fit(230.0, 28.0, 100.0, 28.0);
+        assert_eq!(ids(&tight), [STATE, JOB, ACTIONS]);
+        assert!(!tight.folded);
+        // No actions at all: When goes when the title needs its room.
+        assert_eq!(ids(&fit(200.0, 28.0, 0.0, 28.0)), [STATE, JOB]);
+        for f in [&wide, &mid, &narrow, &crowded, &tight] {
             let total: f32 = f.columns.iter().map(|(_, w)| w).sum();
             assert!(total <= 720.0 + 0.01);
             let job = f.columns.iter().find(|(c, _)| *c == JOB).unwrap().1;
