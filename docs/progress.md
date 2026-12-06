@@ -410,7 +410,10 @@ source is on the bus, so nothing else needs to know it:
   a bar), a detail line (also its tooltip), a registry symbol
   (`JobBadge`, its tip its accessible name), a group, and actions
   (`RowAction`: `cancel`, `retry` or `open`, each a command run with its
-  arguments; its label the kind's unless it gives a `title`).
+  arguments; its label the kind's unless it gives a `title`), when it
+  `started` and `ended` (seconds since the Unix epoch), and the `fold`
+  key its repeated runs share (the same kind of work on the same
+  target).
 - The list shows each source's rows under its title, ungrouped rows
   first, then each group under its name. The source decides when a row
   goes: the jobs centre keeps no history of them.
@@ -452,6 +455,37 @@ assert_eq!(h.service(&JOBS).unwrap().sources()[0].rows.len(), 1);
 ```
 
 The gallery's Jobs page adds a demo source ("Add a row source").
+
+### The Jobs panel as a table
+
+With `egui-pop-views`' `ViewsPlugin` connected, the Jobs panel draws its
+list as a data table (`egui_pop_views::jobs`, provided as
+`jobs_centre::JOBS_LIST_VIEW`); the status bar's popover keeps the rows
+above.
+
+- **A row selects its job**: a click anywhere on it, Up and Down from
+  there. Enter or a double click opens it: a row's `open` action runs
+  (it is not a button in the table), a job's log console opens under the
+  table. The selection is the panel's current item:
+  `JobsService::selected` reads it, `JobsService::select` sets it (the
+  table shows it and scrolls to it), and each change is said on the
+  journal as `jobs.selected` (`{ "source", "id" }`), so a detail panel
+  follows it.
+- **Columns**: the state as a symbol (its words in the tooltip), the job
+  (its kind's symbol, its title elided and whole in the tooltip with its
+  detail), its progress, **When** (its start, or its end once finished:
+  "just now", "5 min ago" under an hour, else the time of day in the
+  machine's zone), its duration, and its actions. When, the job, the
+  progress and the duration sort from their headers; the table starts
+  sorted by When, newest first.
+- **Narrow**: the title keeps 96 points; below, the duration folds
+  first, then the progress, then the actions fold into one "…" menu
+  ("Actions: title"; nothing is lost), and last When goes. The columns
+  never overlap.
+- **Repeated runs**: the finished runs of one `fold` key (an egui-pop
+  job's kind and title) are one row, the newest, with their count
+  ("×4"); the count opens it to show each run ("Show the 4 runs of
+  …"). A failed run never folds.
 
 ## Skeletons and empty states
 

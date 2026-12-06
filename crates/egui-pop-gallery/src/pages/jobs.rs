@@ -32,6 +32,9 @@ const REFINE: &str = "galleryJobsRefine";
 /// The list's width when drawn as a side navigator.
 const NARROW: f32 = 220.0;
 
+/// The table's height in the page.
+const TABLE_HEIGHT: f32 = 300.0;
+
 /// Seconds between two steps when the demo runs by itself.
 const AUTO_STEP: f64 = 0.4;
 
@@ -63,6 +66,8 @@ struct SimState {
     auto: bool,
     /// The list drawn as narrow as a side navigator.
     narrow: bool,
+    /// The list drawn as the Jobs panel's table.
+    table: bool,
     last: f64,
 }
 
@@ -360,7 +365,17 @@ pub const DEMO_SOURCE: &str = "gallery.network";
 /// that failed), each row's actions running the dialogs page's command.
 fn demo_rows() -> Vec<JobRow> {
     let done = |what: &str| json!({ "what": what });
-    vec![
+    let now = egui_pop::api::jobs_centre::wall_now();
+    // The library backed up three times this hour, and once it failed:
+    // the table folds the three, never the failed one.
+    let backup = |id: &str, ago: f64, state: RowState| {
+        JobRow::new(id, "Back up the library", state)
+            .badge(JobBadge::new("phosphor:hard-drives", "Backup"))
+            .started(now - ago - 95.0)
+            .ended(now - ago)
+            .fold("backup:library")
+    };
+    let mut rows = vec![
         JobRow::new("nas", "Sync with the NAS", RowState::Waiting)
             .detail("The NAS is asleep")
             .badge(JobBadge::new("phosphor:hard-drives", "On the NAS"))
@@ -371,21 +386,34 @@ fn demo_rows() -> Vec<JobRow> {
             .action(
                 RowAction::new(RowActionKind::Cancel, CMD_DONE.as_str())
                     .args(done("stop the sync")),
-            ),
+            )
+            .started(now - 600.0),
         JobRow::new("laptop", "Copy to the laptop", RowState::Running)
             .progress(0.4)
+            .started(now - 125.0)
             .detail("120 of 300 photos")
             .badge(JobBadge::new("phosphor:laptop", "On the laptop"))
             .group("Machines"),
         JobRow::new("thumbs", "Thumbnails of 12 photos", RowState::Failed)
             .detail("The disk is full")
+            .started(now - 1500.0)
+            .ended(now - 1490.0)
             .action(
                 RowAction::new(RowActionKind::Open, CMD_DONE.as_str())
                     .args(done("open the disk"))
                     .title("Show the disk"),
             ),
         JobRow::new("index", "Index the new folder", RowState::Queued),
-    ]
+    ];
+    rows.extend([
+        backup("backup-1", 300.0, RowState::Done),
+        backup("backup-2", 1200.0, RowState::Done),
+        backup("backup-3", 2400.0, RowState::Done),
+        backup("backup-failed", 1800.0, RowState::Failed).action(
+            RowAction::new(RowActionKind::Retry, CMD_DONE.as_str()).args(done("back up again")),
+        ),
+    ]);
+    rows
 }
 
 /// A job's estimate as text.
@@ -460,6 +488,10 @@ fn show(ui: &mut Ui, app: &AppHandle, sim: &Sim) {
         if widgets::checkbox(ui, &mut narrow, "Narrow, as a side navigator").changed() {
             sim.0.borrow_mut().narrow = narrow;
         }
+        let mut table = sim.0.borrow().table;
+        if widgets::checkbox(ui, &mut table, "As the Jobs panel's table").changed() {
+            sim.0.borrow_mut().table = table;
+        }
     });
     ui.horizontal_wrapped(|ui| {
         if ui.button("Add a row source").clicked() {
@@ -474,13 +506,31 @@ fn show(ui: &mut Ui, app: &AppHandle, sim: &Sim) {
             app.request_job_source_drop(JobSourceAsk::new(DEMO_SOURCE, JOBS_PAGE.as_str()));
         }
     });
-    ui.weak("The same list as the status bar's popover and the Jobs panel. The chevron before a job opens its log console, remembered per job. A row source is what an application adds on the bus (pop.jobs.rows): its rows show under its title, and a filter bar picks the sources and states shown. Narrow, a row's title and state are cut with an ellipsis, and its actions fold into one … menu.");
-    if sim.0.borrow().narrow {
+    let (narrow, table) = {
+        let s = sim.0.borrow();
+        (s.narrow, s.table)
+    };
+    if table {
+        ui.weak("As the Jobs panel's table (egui-pop-views): a click anywhere on a row selects its job, the arrows move the selection, Enter opens it. When is sortable, newest first; the backups done fold into one row with their count, the failed one apart; the duration, progress and When columns fold as the panel narrows.");
+    } else {
+        ui.weak("The same list as the status bar's popover and the Jobs panel. The chevron before a job opens its log console, remembered per job. A row source is what an application adds on the bus (pop.jobs.rows): its rows show under its title, and a filter bar picks the sources and states shown. Narrow, a row's title and state are cut with an ellipsis, and its actions fold into one … menu.");
+    }
+    let draw = |ui: &mut Ui| {
+        if table {
+            ui.allocate_ui(egui::vec2(ui.available_width(), TABLE_HEIGHT), |ui| {
+                ui.set_min_height(TABLE_HEIGHT);
+                egui_pop::views::jobs::show(ui, app);
+            });
+        } else {
+            egui_pop::api::jobs_centre::show(ui, app);
+        }
+    };
+    if narrow {
         ui.scope(|ui| {
             ui.set_max_width(NARROW);
-            egui_pop::api::jobs_centre::show(ui, app);
+            draw(ui);
         });
     } else {
-        egui_pop::api::jobs_centre::show(ui, app);
+        draw(ui);
     }
 }

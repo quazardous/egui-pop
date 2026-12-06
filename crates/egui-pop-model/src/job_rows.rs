@@ -14,9 +14,11 @@
 //!
 //! A row says what the list draws: its title, its state ([`RowState`]),
 //! its progress when it knows it, a detail line (also its tooltip), a
-//! registry symbol ([`JobBadge`]), the group it sits under, and its
+//! registry symbol ([`JobBadge`]), the group it sits under, its
 //! actions ([`RowAction`]: cancel, retry, open), each a command the
-//! list runs with the action's arguments.
+//! list runs with the action's arguments, when it started and ended
+//! (wall clock), and the key its repeated runs fold under
+//! ([`JobRow::fold`]).
 //!
 //! ```
 //! use egui_pop_model::job_rows::{JobRow, RowAction, RowActionKind, RowState};
@@ -167,6 +169,19 @@ pub struct JobRow {
     pub group: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<RowAction>,
+    /// When it started, in seconds since the Unix epoch (the wall
+    /// clock): the table's "When" column, its duration's start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<f64>,
+    /// When it ended, in seconds since the Unix epoch: "When" for a
+    /// finished row, its duration's end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<f64>,
+    /// What it repeats: the same kind of work on the same target (`export
+    /// album 12`). The table folds the finished, not failed, runs of one
+    /// key into one row with their count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold: Option<String>,
 }
 
 impl JobRow {
@@ -201,6 +216,24 @@ impl JobRow {
 
     pub fn action(mut self, action: RowAction) -> Self {
         self.actions.push(action);
+        self
+    }
+
+    /// When it started, in seconds since the Unix epoch.
+    pub fn started(mut self, at: f64) -> Self {
+        self.started = Some(at);
+        self
+    }
+
+    /// When it ended, in seconds since the Unix epoch.
+    pub fn ended(mut self, at: f64) -> Self {
+        self.ended = Some(at);
+        self
+    }
+
+    /// The key its finished runs fold under: its kind and target.
+    pub fn fold(mut self, key: impl Into<String>) -> Self {
+        self.fold = Some(key.into());
         self
     }
 }
@@ -309,6 +342,14 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&row).unwrap(),
             json!({ "id": "a", "title": "A", "state": "running" })
+        );
+        let timed = JobRow::new("b", "B", RowState::Done)
+            .started(10.0)
+            .ended(70.0)
+            .fold("export:album-12");
+        assert_eq!(
+            serde_json::to_value(&timed).unwrap(),
+            json!({ "id": "b", "title": "B", "state": "done", "started": 10.0, "ended": 70.0, "fold": "export:album-12" })
         );
     }
 

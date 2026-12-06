@@ -33,6 +33,14 @@
 //! offers with its `editors` feature). The layering keeps the
 //! application API below the editors: the console is a service the
 //! upper layer provides, not a dependency.
+//!
+//! The Jobs panel draws the list an upper layer provides
+//! ([`JOBS_LIST_VIEW`]): `egui-pop-views`' `ViewsPlugin` gives a data
+//! table, a row selecting its job ([`JobsService::selected`], the panel's
+//! current item), repeated runs folded ([`fold`]) and columns folding as
+//! the panel narrows; [`lines`], [`when_text`], [`duration_text`] and the
+//! cell helpers are what it draws with. Without it, the panel shows the
+//! rows above.
 
 use egui::{RichText, Ui};
 use egui_pop_core::a11y;
@@ -49,7 +57,7 @@ use egui_pop_model::job_rows::{
 use egui_pop_model::jobs::{Job, JobBadge, JobState, Request};
 
 use crate::app::AppHandle;
-use crate::jobs::{self, JOBS, JobsService};
+use crate::jobs::{self, JOBS, JobRef, JobsService};
 use crate::services::ServiceToken;
 use crate::strings as txt;
 
@@ -825,6 +833,463 @@ pub fn show(ui: &mut Ui, app: &AppHandle) {
             job_row(ui, app, &jobs, job, 0);
             ui.add_space(t.space.s);
         }
+    }
+}
+
+/// Draws the jobs panel's content: `f(ui, app)`.
+pub type DrawList = Box<dyn Fn(&mut Ui, &AppHandle) + Send + Sync>;
+
+/// How the jobs panel draws its list, provided by an upper layer
+/// (`egui-pop-views`' jobs table, [`JOBS_LIST_VIEW`]).
+pub struct JobsListView(DrawList);
+
+impl JobsListView {
+    pub fn new(f: impl Fn(&mut Ui, &AppHandle) + Send + Sync + 'static) -> Self {
+        Self(Box::new(f))
+    }
+
+    pub fn show(&self, ui: &mut Ui, app: &AppHandle) {
+        (self.0)(ui, app);
+    }
+}
+
+impl std::fmt::Debug for JobsListView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JobsListView")
+    }
+}
+
+/// The jobs panel's list, provided by an upper layer: `egui-pop-views`'
+/// `ViewsPlugin` gives a table (a row selects, sorting, columns folding
+/// as the panel narrows); without it, the free rows of [`show`].
+pub const JOBS_LIST_VIEW: ServiceToken<JobsListView> = ServiceToken::new("egui_pop.jobs.list_view");
+
+/// The jobs panel: the table an upper layer provides, else the rows of
+/// [`show`] in a scroll area.
+pub fn panel(ui: &mut Ui, app: &AppHandle) {
+    match app.service(&JOBS_LIST_VIEW) {
+        Some(view) => view.show(ui, app),
+        None => {
+            ui.scroll_area(
+                egui::ScrollArea::vertical().auto_shrink([false, false]),
+                |ui| show(ui, app),
+            );
+        }
+    }
+}
+
+/// The wall clock, in seconds since the Unix epoch.
+pub fn wall_now() -> f64 {
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// What a line of the jobs table stands for.
+#[derive(Clone, Debug)]
+pub enum LineOf {
+    /// One of egui-pop's own jobs.
+    Job(Box<Job>),
+    /// A row of an application's source.
+    Row(Box<JobRow>),
+}
+
+/// A line of the jobs table: a job, or a source's row, with what its
+/// columns show.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Line {
+    /// Which job: its source and id (the table's key, the selection).
+    pub at: JobRef,
+    pub of: LineOf,
+    pub title: String,
+    pub state: RowState,
+    /// The state in words (the status symbol's tooltip).
+    pub state_text: String,
+    /// How far it is, 0 to 1, when it says.
+    pub progress: Option<f64>,
+    pub tone: Tone,
+    pub badge: Option<JobBadge>,
+    /// Its detail and group, the title's tooltip with the title.
+    pub tip: String,
+    /// When it started and ended, in seconds since the Unix epoch.
+    pub started: Option<f64>,
+    pub ended: Option<f64>,
+    /// The key its finished runs fold under.
+    pub fold: Option<String>,
+    /// How deep it sits: a batch's child, a folded run.
+    pub depth: usize,
+    /// A batch's children, shown under it.
+    pub children: Vec<Line>,
+    /// The older runs folded under it (newest first), when it heads a
+    /// fold.
+    pub runs: Vec<Line>,
+}
+
+impl Line {
+    /// Its "When": its end once finished, else its start.
+    pub fn when(&self) -> Option<f64> {
+        if self.state.active() {
+            self.started
+        } else {
+            self.ended.or(self.started)
+        }
+    }
+
+    /// How long it ran (so far, while active), in seconds.
+    pub fn duration(&self, now: f64) -> Option<f64> {
+        let start = self.started?;
+        let end = if self.state.active() {
+            now
+        } else {
+            self.ended?
+        };
+        Some((end - start).max(0.0))
+    }
+
+    /// The table's key: `source/id`.
+    pub fn key(&self) -> String {
+        line_key(&self.at)
+    }
+
+    /// Whether it may fold with others of its key: finished well.
+    fn foldable(&self) -> bool {
+        self.fold.is_some() && self.state == RowState::Done && self.depth == 0
+    }
+}
+
+/// A row's key in the jobs table: `source/id`.
+pub fn line_key(at: &JobRef) -> String {
+    format!("{}/{}", at.source, at.id)
+}
+
+/// The row a jobs table key names.
+pub fn key_ref(key: &str) -> Option<JobRef> {
+    let (source, id) = key.split_once('/')?;
+    Some(JobRef::new(source, id))
+}
+
+/// The lines of the jobs table, as the filter admits them: egui-pop's
+/// own jobs (a batch's children under it), then each source's rows, in
+/// their order; `now` is the wall clock ([`wall_now`]).
+pub fn lines(ctx: &egui::Context, jobs: &JobsService, now: f64) -> Vec<Line> {
+    let filter = jobs.filter();
+    let motion = jobs.now();
+    // A job's times are the motion clock's: on the wall clock, as far
+    // back as they are from now.
+    let wall = |t: f64| now - (motion - t).max(0.0);
+    fn job_line(
+        ctx: &egui::Context,
+        jobs: &JobsService,
+        job: &Job,
+        depth: usize,
+        wall: &dyn Fn(f64) -> f64,
+    ) -> Line {
+        let children = jobs
+            .children(&job.id)
+            .iter()
+            .map(|c| job_line(ctx, jobs, c, depth + 1, wall))
+            .collect();
+        let tip = [job.title.clone(), detail_text(ctx, job, jobs.now())]
+            .into_iter()
+            .chain(job.error.clone())
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Line {
+            at: JobRef::own(&job.id),
+            of: LineOf::Job(Box::new(job.clone())),
+            title: job.title.clone(),
+            state: RowState::of_job(job.state),
+            state_text: state_text(ctx, job),
+            progress: job.fraction,
+            tone: tone(job),
+            badge: job.badge.clone(),
+            tip,
+            started: Some(wall(job.started_at)),
+            ended: job.ended_at.map(wall),
+            fold: (!job.kind.is_empty()).then(|| format!("{}\u{1f}{}", job.kind, job.title)),
+            depth,
+            children,
+            runs: Vec::new(),
+        }
+    }
+    let mut out: Vec<Line> = jobs
+        .roots()
+        .iter()
+        .filter(|j| filter.admits_job(j))
+        .map(|j| job_line(ctx, jobs, j, 0, &wall))
+        .collect();
+    for source in jobs.sources() {
+        for row in source
+            .rows
+            .iter()
+            .filter(|r| filter.admits(&source.id, r.state))
+        {
+            let tip = [
+                Some(row.title.clone()),
+                row.group.clone(),
+                row.detail.clone(),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+            out.push(Line {
+                at: JobRef::new(&source.id, &row.id),
+                of: LineOf::Row(Box::new(row.clone())),
+                title: row.title.clone(),
+                state: row.state,
+                state_text: row_state_text(ctx, row.state),
+                progress: row.progress,
+                tone: row_tone(row.state),
+                badge: row.badge.clone(),
+                tip,
+                started: row.started,
+                ended: row.ended,
+                fold: row.fold.clone(),
+                depth: 0,
+                children: Vec::new(),
+                runs: Vec::new(),
+            });
+        }
+    }
+    out
+}
+
+/// Folds repeated runs: the finished-well lines of one fold key (the
+/// same kind of work on the same target) become one line, the newest,
+/// holding the others in [`Line::runs`], newest first, where the newest
+/// stood. Failed, cancelled-with-failures and active lines never fold.
+pub fn fold(lines: Vec<Line>) -> Vec<Line> {
+    use std::collections::BTreeMap;
+    let mut groups: BTreeMap<String, Vec<Line>> = BTreeMap::new();
+    let mut out: Vec<Option<Line>> = Vec::new();
+    let mut slots: BTreeMap<String, usize> = BTreeMap::new();
+    for line in lines {
+        match line.fold.clone().filter(|_| line.foldable()) {
+            Some(key) => {
+                slots.entry(key.clone()).or_insert_with(|| {
+                    out.push(None);
+                    out.len() - 1
+                });
+                groups.entry(key).or_default().push(line);
+            }
+            None => out.push(Some(line)),
+        }
+    }
+    for (key, mut runs) in groups {
+        runs.sort_by(|a, b| b.when().unwrap_or(0.0).total_cmp(&a.when().unwrap_or(0.0)));
+        let mut head = runs.remove(0);
+        for r in &mut runs {
+            r.depth = head.depth + 1;
+        }
+        head.runs = runs;
+        out[slots[&key]] = Some(head);
+    }
+    out.into_iter().flatten().collect()
+}
+
+/// When, as people say it: "just now" under a minute, "n min ago" under
+/// an hour, else the time of day (with the date when not today) in the
+/// zone `zone` gives (its offset east of UTC, in seconds, at `at`).
+pub fn when_text(ctx: &egui::Context, at: f64, now: f64, zone: impl Fn(f64) -> i64) -> String {
+    let ago = (now - at).max(0.0);
+    if ago < 60.0 {
+        return strings::tr(ctx, &txt::JOBS_WHEN_NOW);
+    }
+    if ago < 3600.0 {
+        return strings::tr_args(
+            ctx,
+            &txt::JOBS_WHEN_MINUTES,
+            &[("n", &strings::number(ctx, (ago / 60.0).floor(), 0))],
+        );
+    }
+    let local = |t: f64| t.floor() as i64 + zone(t);
+    let (day, secs) = (local(at).div_euclid(86_400), local(at).rem_euclid(86_400));
+    let time = format!("{:02}:{:02}", secs / 3600, (secs % 3600) / 60);
+    if day == local(now).div_euclid(86_400) {
+        time
+    } else {
+        let (y, m, d) = civil(day);
+        format!("{y:04}-{m:02}-{d:02} {time}")
+    }
+}
+
+/// A day since the Unix epoch as its year, month and day (the proleptic
+/// Gregorian calendar; Howard Hinnant's `civil_from_days`).
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// How long, as people say it: "12 s", "3 min 20 s", "1 h 05 min".
+pub fn duration_text(ctx: &egui::Context, seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as u64;
+    let (h, m, s) = (total / 3600, (total % 3600) / 60, total % 60);
+    if h > 0 {
+        strings::tr_args(
+            ctx,
+            &txt::JOBS_DURATION_HOURS,
+            &[("h", &h.to_string()), ("m", &format!("{m:02}"))],
+        )
+    } else if m > 0 {
+        strings::tr_args(
+            ctx,
+            &txt::JOBS_DURATION_MINUTES,
+            &[("m", &m.to_string()), ("s", &format!("{s:02}"))],
+        )
+    } else {
+        strings::tr_args(ctx, &txt::JOBS_DURATION_SECONDS, &[("s", &s.to_string())])
+    }
+}
+
+/// A line's status symbol, in its tone; the state in words is its
+/// tooltip and accessible name.
+pub fn status_icon(ui: &mut Ui, line: &Line) -> egui::Response {
+    use egui_pop_core::icon::Tone as IconTone;
+    let (icon, tone) = match line.state {
+        RowState::Queued => (Icon::History, IconTone::Muted),
+        RowState::Running => (Icon::TriangleRight, IconTone::Accent),
+        RowState::Waiting => (Icon::Minus, IconTone::Muted),
+        RowState::Done if line.tone == Tone::Warning => (Icon::Warning, IconTone::Warning),
+        RowState::Done => (Icon::Success, IconTone::Success),
+        RowState::Failed => (Icon::Error, IconTone::Danger),
+    };
+    ui.add(icon.size(Size::Inline).tone(tone).label(&line.state_text))
+        .on_hover_text(&line.state_text)
+}
+
+/// A line's kind symbol ([`JobBadge`]), when it has one.
+pub fn line_badge(ui: &mut Ui, line: &Line) {
+    if let Some(badge) = &line.badge {
+        badge_icon(ui, badge);
+    }
+}
+
+/// A line's progress bar, in its tone, when it says how far it is.
+pub fn line_progress(ui: &mut Ui, line: &Line) {
+    if line.progress.is_none() && !line.state.active() {
+        return;
+    }
+    ui.add(
+        ProgressBar::new(line.progress.map(|f| f as f32))
+            .tone(line.tone)
+            .label(&line.title),
+    );
+}
+
+/// A line's actions, the first declared rightmost: a job's (cancel,
+/// pause or resume, dismiss, retry, its own), a row's but its "open"
+/// (the table's Enter and double click).
+fn line_acts<'a>(
+    ctx: &egui::Context,
+    app: &'a AppHandle,
+    jobs: &'a JobsService,
+    line: &'a Line,
+) -> Vec<Act<'a>> {
+    match &line.of {
+        LineOf::Job(job) if job.parent.is_none() => job_acts(ctx, app, jobs, job),
+        LineOf::Job(_) => Vec::new(),
+        LineOf::Row(row) => row
+            .actions
+            .iter()
+            .filter(|a| a.kind != RowActionKind::Open)
+            .map(|a| row_act(ctx, app, row, a))
+            .collect(),
+    }
+}
+
+/// The width a line's actions take as buttons, side by side.
+pub fn actions_width(ui: &Ui, app: &AppHandle, jobs: &JobsService, line: &Line) -> f32 {
+    let ctx = ui.ctx().clone();
+    let acts = line_acts(&ctx, app, jobs, line);
+    let gap = ui.spacing().item_spacing.x;
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let pad = ui.spacing().button_padding.x * 2.0;
+    acts.iter()
+        .map(|a| {
+            ctx.fonts_mut(|f| {
+                f.layout_no_wrap(a.label.clone(), font.clone(), egui::Color32::PLACEHOLDER)
+                    .size()
+                    .x
+            }) + pad
+        })
+        .sum::<f32>()
+        + gap * acts.len().saturating_sub(1) as f32
+}
+
+/// A line's actions, right-aligned: buttons, or with `folded` one "…"
+/// menu named "Actions: title" holding them (as a narrow row's).
+pub fn line_actions(ui: &mut Ui, app: &AppHandle, jobs: &JobsService, line: &Line, folded: bool) {
+    let ctx = ui.ctx().clone();
+    let acts = line_acts(&ctx, app, jobs, line);
+    if acts.is_empty() {
+        return;
+    }
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if folded {
+            more_menu(ui, &line.title, acts);
+        } else {
+            for act in acts {
+                act_button(ui, act);
+            }
+        }
+    });
+}
+
+/// Opens a line (the table's Enter, a double click): a row's "open"
+/// action runs; a job's log console opens or closes. Whether anything
+/// happened.
+pub fn open_line(app: &AppHandle, jobs: &JobsService, line: &Line) -> bool {
+    match &line.of {
+        LineOf::Job(job) => {
+            jobs.set_expanded(&job.id, !jobs.expanded(&job.id));
+            true
+        }
+        LineOf::Row(row) => {
+            let Some(action) = row.actions.iter().find(|a| a.kind == RowActionKind::Open) else {
+                return false;
+            };
+            match egui_pop_model::ids::CommandId::new(&action.command) {
+                Ok(command) => {
+                    app.run(command, action.args.clone());
+                    true
+                }
+                Err(_) => false,
+            }
+        }
+    }
+}
+
+/// The filter bar over the jobs table, when an application declared a
+/// row source.
+pub fn filters(ui: &mut Ui, jobs: &JobsService) {
+    let sources = jobs.sources();
+    if !sources.is_empty() {
+        filter_bar(ui, jobs, &sources);
+    }
+}
+
+/// The selected job's log console, under the table, when it is open.
+pub fn selected_log(ui: &mut Ui, app: &AppHandle, jobs: &JobsService) {
+    let Some(at) = jobs.selected().filter(|at| at.source == OWN_SOURCE) else {
+        return;
+    };
+    let Some(job) = jobs.job(&at.id).filter(|j| jobs.expanded(&j.id)) else {
+        return;
+    };
+    match app.service(&JOB_LOG_VIEW) {
+        Some(view) => view.show(ui, app, &job),
+        None => plain_log(ui, jobs, &job),
     }
 }
 

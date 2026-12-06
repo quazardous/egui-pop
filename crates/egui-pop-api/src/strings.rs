@@ -1188,6 +1188,32 @@ pub const JOBS_STATE_ALL: StrKey = StrKey::new("egui-pop-jobs-state-all", "All")
 pub const JOBS_STATE_ACTIVE: StrKey = StrKey::new("egui-pop-jobs-state-active", "Active");
 pub const JOBS_STATE_DONE: StrKey = StrKey::new("egui-pop-jobs-state-done", "Done");
 pub const JOBS_STATE_FAILED: StrKey = StrKey::new("egui-pop-jobs-state-failed", "Failed");
+/// The jobs table's columns.
+pub const JOBS_COLUMN_STATE: StrKey = StrKey::new("egui-pop-jobs-column-state", "State");
+pub const JOBS_COLUMN_JOB: StrKey = StrKey::new("egui-pop-jobs-column-job", "Job");
+pub const JOBS_COLUMN_PROGRESS: StrKey = StrKey::new("egui-pop-jobs-column-progress", "Progress");
+pub const JOBS_COLUMN_WHEN: StrKey = StrKey::new("egui-pop-jobs-column-when", "When");
+pub const JOBS_COLUMN_DURATION: StrKey = StrKey::new("egui-pop-jobs-column-duration", "Duration");
+pub const JOBS_COLUMN_ACTIONS: StrKey = StrKey::new("egui-pop-jobs-column-actions", "Actions");
+/// When a job started or ended, under a minute ago.
+pub const JOBS_WHEN_NOW: StrKey = StrKey::new("egui-pop-jobs-when-now", "just now");
+/// When a job started or ended, under an hour ago.
+pub const JOBS_WHEN_MINUTES: StrKey = StrKey::new("egui-pop-jobs-when-minutes", "{ $n } min ago");
+/// How long a job ran: seconds, minutes and seconds, hours and minutes.
+pub const JOBS_DURATION_SECONDS: StrKey = StrKey::new("egui-pop-jobs-duration-seconds", "{ $s } s");
+pub const JOBS_DURATION_MINUTES: StrKey =
+    StrKey::new("egui-pop-jobs-duration-minutes", "{ $m } min { $s } s");
+pub const JOBS_DURATION_HOURS: StrKey =
+    StrKey::new("egui-pop-jobs-duration-hours", "{ $h } h { $m } min");
+/// Repeated runs folded into one row: how many.
+pub const JOBS_RUNS: StrKey = StrKey::new("egui-pop-jobs-runs", "×{ $count }");
+/// The count of a folded row, as assistive technologies name its button.
+pub const JOBS_RUNS_SHOW: StrKey = StrKey::new(
+    "egui-pop-jobs-runs-show",
+    "Show the { $count } runs of { $job }",
+);
+pub const JOBS_RUNS_HIDE: StrKey =
+    StrKey::new("egui-pop-jobs-runs-hide", "Hide the runs of { $job }");
 
 // The theme editor.
 
@@ -2134,6 +2160,20 @@ pub const ALL: &[StrKey] = &[
     JOBS_STATE_ACTIVE,
     JOBS_STATE_DONE,
     JOBS_STATE_FAILED,
+    JOBS_COLUMN_STATE,
+    JOBS_COLUMN_JOB,
+    JOBS_COLUMN_PROGRESS,
+    JOBS_COLUMN_WHEN,
+    JOBS_COLUMN_DURATION,
+    JOBS_COLUMN_ACTIONS,
+    JOBS_WHEN_NOW,
+    JOBS_WHEN_MINUTES,
+    JOBS_DURATION_SECONDS,
+    JOBS_DURATION_MINUTES,
+    JOBS_DURATION_HOURS,
+    JOBS_RUNS,
+    JOBS_RUNS_SHOW,
+    JOBS_RUNS_HIDE,
     FRAME_WINDOW_MENU,
     FRAME_LOGO,
     WINDOW_EXIT_FULLSCREEN,

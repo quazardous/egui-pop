@@ -6603,6 +6603,50 @@ fn the_jobs_centre_drawn_narrow_folds_each_rows_actions_into_a_menu() {
 }
 
 #[test]
+fn the_jobs_table_selects_a_row_and_folds_repeated_runs() {
+    use egui_pop::api::jobs::{JOBS, JobRef};
+    let mut h = harness(options("pop-dark", Density::Comfortable, "jobs"));
+    h.run();
+    h.get_by_label("Start the demo jobs").click();
+    h.run();
+    h.get_by_label("Add a row source").click_accesskit();
+    h.get_by_label("As the Jobs panel's table")
+        .click_accesskit();
+    h.run();
+    // The source's rows alone, all in view.
+    h.get_by_label("Show Jobs").click_accesskit();
+    h.run();
+    // The backups done are one row with their count, the failed one apart.
+    assert_eq!(h.query_all_by_label("Back up the library, done").count(), 1);
+    assert!(h.query_by_label("Back up the library, failed").is_some());
+    assert!(
+        h.query_by_label("Show the 3 runs of Back up the library")
+            .is_some()
+    );
+    // A click on a row's text selects it.
+    // (its title's label: its progress bar is named the same)
+    h.get_all_by_label("Copy to the laptop")
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::Label)
+        .unwrap()
+        .click();
+    h.run();
+    let app = h.state().app.handle().clone();
+    let jobs = app.service(&JOBS).unwrap();
+    assert_eq!(
+        jobs.selected(),
+        Some(JobRef::new("gallery.network", "laptop"))
+    );
+    h.body_shot("jobs-table-pop-dark");
+    h.get_by_label("Narrow, as a side navigator")
+        .click_accesskit();
+    h.run();
+    // Narrow: the actions in one menu, When and the others folded.
+    assert!(h.query_by_label("Actions: Sync with the NAS").is_some());
+    assert!(h.query_by_label("When, sorted descending").is_none());
+    h.body_shot("jobs-table-narrow-pop-dark");
+}
+
+#[test]
 fn the_jobs_centre_opens_a_jobs_log_console_in_the_page_and_the_popover() {
     use egui::accesskit::Role;
     use egui_pop::api::jobs::JOBS;

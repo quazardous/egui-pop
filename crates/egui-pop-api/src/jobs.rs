@@ -53,6 +53,12 @@
 //!   jobs, filtered by source and state ([`JobsService::filter`]). A
 //!   plugin disconnected takes the sources it owns with it
 //!   (`job_sources_dropped` in `plugin.disconnected`'s counts).
+//! - The jobs list's **selection** is the panel's current item
+//!   ([`JobsService::selected`], [`JobsService::select`]): a row picked
+//!   in the Jobs panel's table, or by the application (to show a job
+//!   there); each change is said on the journal as [`EVENT_SELECTED`]
+//!   (`jobs.selected`, `{ "source", "id" }` or `null`), so a detail panel
+//!   follows it.
 //! - Time left comes from the plugin's clock ([`JobsPlugin::clock`]),
 //!   the motion clock by default (`egui_pop_core::motion`, frozen in
 //!   tests); tests may give a
@@ -91,12 +97,11 @@ use egui_pop_core::lock;
 use egui_pop_core::progress::{Tone, paint_ring};
 use egui_pop_core::strings::{self, Arg};
 use egui_pop_core::theme::Tokens;
-use egui_pop_core::ui::UiPop as _;
 use egui_pop_model::clock::SharedClock;
 use egui_pop_model::commands::CommandSpec;
 use egui_pop_model::commands::Origin;
 use egui_pop_model::ids::{BlockId, CommandId, PluginId, StepId};
-use egui_pop_model::job_rows::{RowFilter, RowSource};
+use egui_pop_model::job_rows::{OWN_SOURCE, RowFilter, RowSource};
 use egui_pop_model::jobs::{Incoming, Job, JobEventKind, Jobs, Left, Request, Summary};
 use egui_pop_model::panels::{Area, PanelSpec};
 use serde_json::{Value as Json, json};
@@ -169,7 +174,40 @@ struct State {
     sources: Vec<RowSource>,
     /// What the list shows.
     filter: RowFilter,
+    /// The row selected in the list: its source and id.
+    selected: Option<JobRef>,
+    /// The selection last said on the journal (`jobs.selected`).
+    said: Option<Option<JobRef>>,
 }
+
+/// A row of the jobs list: its source ([`OWN_SOURCE`] for egui-pop's
+/// jobs, else a row source's id) and its id there.
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub struct JobRef {
+    pub source: String,
+    pub id: String,
+}
+
+impl JobRef {
+    pub fn new(source: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+            id: id.into(),
+        }
+    }
+
+    /// One of egui-pop's own jobs.
+    pub fn own(id: impl Into<String>) -> Self {
+        Self::new(OWN_SOURCE, id)
+    }
+}
+
+/// The journal's event when the jobs list's selection changes:
+/// `{ "source", "id" }`, or `null` when nothing is selected. A detail
+/// panel follows it ([`JobsService::selected`]).
+pub const EVENT_SELECTED: &str = "jobs.selected";
 
 /// The jobs, folded from the journal: what views and agents read.
 pub struct JobsService {
@@ -369,6 +407,34 @@ impl JobsService {
         lock(&self.state).filter = filter;
     }
 
+    /// The row selected in the jobs list: the panel's current item,
+    /// which a detail panel follows (said on the journal as
+    /// [`EVENT_SELECTED`]).
+    pub fn selected(&self) -> Option<JobRef> {
+        lock(&self.state).selected.clone()
+    }
+
+    /// Selects a row of the jobs list (or none); whether it changed. The
+    /// list shows it selected, and brings it into view.
+    pub fn select(&self, row: Option<JobRef>) -> bool {
+        let mut s = lock(&self.state);
+        if s.selected == row {
+            return false;
+        }
+        s.selected = row;
+        true
+    }
+
+    /// The selection, once, when it changed since it was last said.
+    fn unsaid_selection(&self) -> Option<Option<JobRef>> {
+        let mut s = lock(&self.state);
+        if s.said.as_ref() == Some(&s.selected) || (s.said.is_none() && s.selected.is_none()) {
+            return None;
+        }
+        s.said = Some(s.selected.clone());
+        Some(s.selected.clone())
+    }
+
     /// What the `jobs` collector shows.
     pub fn describe(&self) -> Json {
         let now = self.now();
@@ -377,6 +443,7 @@ impl JobsService {
         d["expanded"] = json!(s.expanded);
         d["sources"] = json!(s.sources);
         d["filter"] = json!(s.filter);
+        d["selected"] = json!(s.selected);
         d["now"] = json!(now);
         d
     }
@@ -890,6 +957,9 @@ impl Plugin for JobsPlugin {
             if !moved.is_empty() && estimate_hooked(app) {
                 refine(app, &jobs, &moved);
             }
+            if let Some(selected) = jobs.unsaid_selection() {
+                app.publish(FRAMEWORK, None, EVENT_SELECTED, json!(selected));
+            }
         });
         let weak = ctx.app().downgrade();
         let w = weak.clone();
@@ -968,12 +1038,7 @@ impl Plugin for JobsPlugin {
                     .default_size(240.0)
                     .icon("history")
                     .closed(),
-                |ui, app| {
-                    ui.scroll_area(
-                        egui::ScrollArea::vertical().auto_shrink([false, false]),
-                        |ui| crate::jobs_centre::show(ui, app),
-                    );
-                },
+                crate::jobs_centre::panel,
             )?;
         }
         Ok(())

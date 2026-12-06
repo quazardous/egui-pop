@@ -1548,6 +1548,34 @@ egui-pop-jobs-state-done = Terminées
 
 egui-pop-jobs-state-failed = Échouées
 
+egui-pop-jobs-column-state = État
+
+egui-pop-jobs-column-job = Tâche
+
+egui-pop-jobs-column-progress = Progression
+
+egui-pop-jobs-column-when = Quand
+
+egui-pop-jobs-column-duration = Durée
+
+egui-pop-jobs-column-actions = Actions
+
+egui-pop-jobs-when-now = à l’instant
+
+egui-pop-jobs-when-minutes = il y a { $n } min
+
+egui-pop-jobs-duration-seconds = { $s } s
+
+egui-pop-jobs-duration-minutes = { $m } min { $s } s
+
+egui-pop-jobs-duration-hours = { $h } h { $m } min
+
+egui-pop-jobs-runs = ×{ $count }
+
+egui-pop-jobs-runs-show = Afficher les { $count } exécutions de { $job }
+
+egui-pop-jobs-runs-hide = Masquer les exécutions de { $job }
+
 egui-pop-jobs-title = Tâches
 
 egui-pop-links-confirm-agent = { $agent } demande à ouvrir ceci
